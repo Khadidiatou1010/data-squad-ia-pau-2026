@@ -1,11 +1,16 @@
-"""Interface de soumission (format annoncé par Daher).
+"""Soumission Data Squad — interface officielle (DOCUMENTATION_ETUDIANTS_v2.md).
 
-Vérifier la signature exacte dans DOCUMENTATION_ETUDIANTS.md et dans
-data/submissions/mean_rate/ avant la première soumission.
-Ce fichier doit être autonome : ne pas importer src/ (copier le code utile ici).
+- load_model() est appelé une fois ; l'objet renvoyé doit accepter copy.deepcopy.
+- predict(model, history_df, target_efc) : history_df contient les 27 caractéristiques, triées
+  chronologiquement ; la dernière ligne est l'origine ; target_efc = EFC cibles absolus.
+  Renvoie un tableau 1D de SoH en % (90 % -> 90.0), une valeur finie par cible.
+- Fichier autonome : ne pas importer src/. Charger les poids depuis HERE.
+
+Version actuelle : taux moyen (comme l'exemple officiel mean_rate), en attendant notre meilleur modèle.
+Générer weights.json avec : python officiel/train_mean_rate.py (adapter le chemin de sortie).
 """
+import json
 from pathlib import Path
-import pickle
 
 import numpy as np
 
@@ -13,18 +18,16 @@ HERE = Path(__file__).resolve().parent
 
 
 def load_model():
-    """Charge le modèle entraîné (weights.pkl facultatif)."""
-    w = HERE / "weights.pkl"
-    if w.exists():
-        with open(w, "rb") as f:
-            return pickle.load(f)
-    return {"rate": -0.02}  # valeur de secours, à remplacer
+    w = HERE / "weights.json"
+    rate = json.loads(w.read_text(encoding="utf-8"))["rate_points_per_efc"] if w.exists() else 0.02
+    return {"rate": float(rate)}
 
 
 def predict(model, history_df, target_efc):
-    """Renvoie un SoH en % pour chaque EFC demandé."""
-    last = history_df.iloc[-1]
-    soh0 = last["soh_last_cu"]      # À VÉRIFIER : nom de colonne
-    efc0 = last["efc_last_cu"]      # À VÉRIFIER : nom de colonne
     target_efc = np.asarray(target_efc, dtype=float)
-    return soh0 + model["rate"] * (target_efc - efc0)
+    last = history_df.iloc[-1]
+    soh0, efc0 = last.get("soh_last_cu"), last.get("EFC_last_cu")
+    if soh0 is None or efc0 is None or not (np.isfinite(soh0) and np.isfinite(efc0)):
+        soh0, efc0 = 100.0, 0.0           # avant le premier check-up
+    pred = soh0 - model["rate"] * (target_efc - efc0)
+    return np.nan_to_num(np.clip(pred, 0.0, 110.0), nan=float(soh0))

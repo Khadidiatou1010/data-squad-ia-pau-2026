@@ -27,6 +27,7 @@ pip install -r requirements.txt
 | `figures/` | Figures finales (PNG 200 dpi) | Tous |
 | `ma_soumission/` | Dossier à soumettre : `submission.py`, `requirements.txt`, `weights.pkl` | C |
 | `app/` | Interface Streamlit pour les experts | D |
+| `officiel/` | Fichiers Daher : documentation v2, scripts d'évaluation officiels, schema.json, entraînement des deux références | A |
 | `.claude/skills/` | Skills d'équipe pour nos assistants IA | Tous |
 | `docs/LIENS.md` | **Liens vers les documents de préparation (modèles, répartition) : à lire en premier** | Tous |
 
@@ -40,17 +41,20 @@ pip install -r requirements.txt
 ## Règles de travail
 
 1. **Validation par cellule** : jamais d'origines d'une même cellule dans l'entraînement et le test. Tous les scores passent par `src/evaluate.py`.
-2. **Métrique officielle** : MAE_macro, avec le script fourni par Daher (à brancher dans `src/evaluate.py`).
+2. **Métrique officielle** : MAE_macro. `src/evaluate.py` reproduit exactement `officiel/evaluate_future_soh.py` (vérifié : même score). Pour un test grandeur nature, `export_validation_set()` puis `python officiel/evaluate_submissions.py --data-dir data/val --submissions <dossier>`.
 3. **Une branche par personne** (`a-eval`, `b-physique`, `c-ml`, `d-interface`), fusion dans `main` après un point d'étape.
 4. **Jamais de données dans git.** Pas de `train.parquet`, pas de gros fichiers de poids hors `ma_soumission/`.
-5. **Soumettre tôt** : `mean_rate` dès vendredi pour tester la chaîne, puis chaque nouveau meilleur modèle.
+5. **Soumissions officielles : deux créneaux seulement, samedi 20h et dimanche 9h**, un modèle par créneau. Envoyer le lien du dépôt à paul.gay@univ-pau.fr, objet « Soumission DC DAHER- Data Squad ». Avant chaque créneau, tester `ma_soumission/` avec le script officiel sur nos cellules de validation.
 6. **Gel du code samedi à 22h.** Ensuite, uniquement figures, slides et documentation.
 
-## Calendrier
+## Calendrier (d'après la documentation officielle v2)
 
 | Quand | Objectif |
 | --- | --- |
-| Ven après-midi | Scores de référence (`mean_rate`, `gru_simple`), exploration, première soumission |
-| Ven soir | Modèles 1 à 3, première vraie soumission |
-| Sam | Hybride, intervalles, courbes d'apprentissage, transfert entre corpus, interface ; mentors à 16h ; gel à 22h |
-| Dim matin | Répétitions ; dépôt avant 12h ; soutenance 12h–14h |
+| Ven après-midi | Exploration, scores de référence (`mean_rate`, `gru_simple`) avec notre évaluateur, premiers modèles |
+| Ven soir | Modèles 1 à 3 ; `ma_soumission/` testé avec le script officiel |
+| **Sam 20h** | **Créneau de soumission n°1** (meilleur modèle du moment) |
+| Sam soir | Hybride, intervalles, courbes d'apprentissage, transfert entre corpus, interface ; gel du code à 22h |
+| **Dim 9h** | **Créneau de soumission n°2** (modèle final) |
+| **Dim 12h** | **Remise du code final** |
+| **Dim 15h** | **Soutenance orale** |
