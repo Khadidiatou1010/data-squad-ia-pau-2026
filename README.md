@@ -28,6 +28,7 @@ pip install -r requirements.txt
 | `ma_soumission/` | Dossier à soumettre : `submission.py`, `requirements.txt`, `weights.pkl` | C |
 | `app/` | Interface Streamlit pour les experts | D |
 | `.claude/skills/` | Skills d'équipe pour nos assistants IA | Tous |
+| `docs/LIENS.md` | **Liens vers les documents de préparation (modèles, répartition) : à lire en premier** | Tous |
 
 ## Rôles
 
