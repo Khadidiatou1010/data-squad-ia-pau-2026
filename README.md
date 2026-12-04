@@ -6,7 +6,7 @@ Prévoir la trajectoire de l'état de santé (SoH) de cellules lithium-ion NMC/C
 
 ```bash
 git clone <url-du-depot>
-cd data-challenge-ia-pau-2026
+cd data-squad-ia-pau-2026
 python -m venv .venv && source .venv/bin/activate   # Windows : .venv\Scripts\activate
 pip install -r requirements.txt
 # Copier les fichiers fournis par Daher dans data/ (jamais versionnés) :
