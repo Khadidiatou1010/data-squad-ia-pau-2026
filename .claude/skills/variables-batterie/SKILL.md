@@ -15,6 +15,14 @@ Chaque variable doit avoir une explication physique d'une phrase ; sinon on ne l
 - **Dépôt de lithium** : en charge à basse température → vieillissement accéléré, parfois une cassure de la courbe.
 - Les conditions varient surtout par la **température** et la **fenêtre de SoC**.
 
+## Les 27 colonnes reçues par predict() (officiel/schema.json)
+
+`EFC`, `age_days`, `v_mean`, `v_std`, `i_mean`, `i_std`, `i_rms`, `t_mean`, `t_min`, `t_max`, `t_delta`, `soc_mean`, `soc_std`, `soc_delta` (SoC en fraction : 0,8 = 80 %), `rest_fraction`, `charge_Ah`, `discharge_Ah`, `max_rest_hours`, `duration_hours`, `delta_EFC`, `high_soc_hours_cumulative`, `hot_hours_cumulative`, `cold_hours_cumulative`, `high_c_rate_hours_cumulative`, `has_cu`, `soh_last_cu`, `EFC_last_cu`.
+Métadonnées d'entraînement seulement : `cell_id`, `domain_id` (corpus, pour la validation de transfert), `point_index` (ordre), `soh_pct` (cible PCHIP).
+`soh_last_cu` et `EFC_last_cu` sont manquants avant le premier CU : toujours prévoir ce cas.
+**Ne jamais utiliser `soh_pct` comme variable d'entrée** : l'interpolation PCHIP utilise les CU futurs.
+Les colonnes `*_hours_cumulative` sont des doses de stress cumulées (SoC élevé, chaud, froid, fort courant) : candidates idéales pour le modèle semi-empirique.
+
 ## Vérifications avant tout calcul
 
 Noms et unités des colonnes (d'après `DOCUMENTATION_ETUDIANTS.md`), convention de signe du courant, nombre de cellules par corpus et par condition, nombre de check-ups par cellule, valeurs aberrantes. Corriger les constantes de `src/data.py`.
