@@ -1,0 +1,21 @@
+# Données Daher : jamais versionnées
+data/*
+!data/README.md
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Poids lourds hors du dossier de soumission
+*.pkl
+!ma_soumission/weights.pkl
+*.pt
+*.joblib
+
+# Divers
+.DS_Store
+.env
+.streamlit/secrets.toml
