@@ -23,7 +23,7 @@
 
 ## Vidéo explicative
 
-- [video_comprendre_les_donnees.mp4](video_comprendre_les_donnees.mp4) (3 min, sans son) : l'expérience, la structure de la base, les variables, la tâche, les fichiers fournis et l'évaluation.
+- [video_comprendre_les_donnees.mp4](video_comprendre_les_donnees.mp4) (4 min 40, commentée en français) : l'expérience, la structure de la base, les variables, la tâche, les fichiers fournis et l'évaluation.
 
 ## Sources officielles
 
