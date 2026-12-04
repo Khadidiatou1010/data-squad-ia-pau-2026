@@ -21,6 +21,10 @@
    - [D — Données & physique](https://claude.ai/artifact/DqZTS5Zy9y2FCC4QpFf8y7)
 5. [Plan de bataille du 1er décembre](https://claude.ai/artifact/M38vzhRKLB3mAcA8QofPjH) (en grande partie remplacé par la mise à jour).
 
+## Vidéo explicative
+
+- [video_comprendre_les_donnees.mp4](video_comprendre_les_donnees.mp4) (3 min, sans son) : l'expérience, la structure de la base, les variables, la tâche, les fichiers fournis et l'évaluation.
+
 ## Sources officielles
 
 - [Page du Data Challenge IA Pau 2026](https://iapau.org/events/data-challenge-2026/)
