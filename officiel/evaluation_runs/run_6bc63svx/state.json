@@ -1,0 +1,30 @@
+{
+  "protocol": {
+    "test": "014735b6d22d7ae68c7971d2f60f2cadc092a066bfc8177466b0b54eca1d2eb0",
+    "schema": "d996b51c544df9faaece25aeae1cb1f32b7870d87d0c5e8ba9fc82bca23b5c27",
+    "evaluator": "edb979b459d323ee2af9d4a1f5e302b4e7794f8a7b74b016f674d6274d50d63c",
+    "launcher": null,
+    "batch": "fd2af5b355526eb1aaca38cb1a524f62dae6b65aae537a51bf36e5ffb04faddf",
+    "origin_stride": 8,
+    "target_stride": 8
+  },
+  "entries": {
+    "DataSquad_Random Forest": {
+      "signature": {
+        "features.py": "b3d0994f22fb7162713dfb750883fc921f9f23dee662b11de1eaadaecc52f286",
+        "model.joblib": "07d9410b05bad9d0c3c6a1b159b81843c0f1d54c068630edf613847e24130e5f",
+        "requirements.txt": "a1673025bb37d6ef4db6190a3030a44acd399110b9236779c46980ea16c34e12",
+        "submission.py": "435c011db411b70629fffc10cc99e0f2d575869676476f1833aa0321ba7b7b2e"
+      },
+      "result": {
+        "status": "ok",
+        "mae_macro_cell_pts": 1.194066983421067,
+        "inference_seconds": 311.7042471994646,
+        "n_origins": 4391,
+        "n_pairs": 585088,
+        "n_cells": 27,
+        "attempt": "DataSquad_Random Forest/tentative_lqgx1fp1"
+      }
+    }
+  }
+}

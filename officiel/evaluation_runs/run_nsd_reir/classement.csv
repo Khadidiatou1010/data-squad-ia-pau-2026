@@ -1,0 +1,2 @@
+﻿submission,status,attempt,mae_macro_cell_pts,inference_seconds,n_origins,n_pairs,n_cells,rank_mae,rank_inference
+data-squad-random-forest,ok,data-squad-random-forest/tentative_f9e3ednl,1.2039713309997866,135.12756350985728,4391,585088,27,1,1

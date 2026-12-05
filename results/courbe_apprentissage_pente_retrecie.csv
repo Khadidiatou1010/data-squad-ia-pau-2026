@@ -1,0 +1,11 @@
+modele,fraction,seed,n_train_cells,mae_macro
+pente_retrecie,0.1,0,10,7.840531103070107
+pente_retrecie,0.1,1,10,8.060241180843503
+pente_retrecie,0.1,2,10,8.714198071440148
+pente_retrecie,0.25,0,26,8.20880377807473
+pente_retrecie,0.25,1,26,7.801390785422534
+pente_retrecie,0.25,2,26,8.05754264798076
+pente_retrecie,0.5,0,52,7.853648538258285
+pente_retrecie,0.5,1,52,8.021939483450227
+pente_retrecie,0.5,2,52,7.90296059147972
+pente_retrecie,1.0,0,105,7.986668916084378

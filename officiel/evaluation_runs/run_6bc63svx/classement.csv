@@ -1,0 +1,2 @@
+﻿submission,status,attempt,mae_macro_cell_pts,inference_seconds,n_origins,n_pairs,n_cells,rank_mae,rank_inference
+DataSquad_Random Forest,ok,DataSquad_Random Forest/tentative_lqgx1fp1,1.194066983421067,311.7042471994646,4391,585088,27,1,1
