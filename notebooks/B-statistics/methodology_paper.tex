@@ -1,0 +1,424 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.1cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage[colorlinks=true,linkcolor=blue!60!black,citecolor=blue!60!black,urlcolor=blue!60!black]{hyperref}
+\usepackage{microtype}
+
+\newtheorem{proposition}{Proposition}
+\newtheorem{theorem}{Theorem}
+\newtheorem{remark}{Remark}
+
+\setlength{\parskip}{0.45em}
+\setlength{\parindent}{0pt}
+
+\title{\textbf{Physics-Grounded Empirical Bayes, Mechanistic Conjugate, and Kalman State-Space Models for Causal Battery State-of-Health Forecasting}}
+\author{Statistical \& Electrochemical Methodology Track (\texttt{notebooks/B-statistics/})\\
+\small Daher Li-Ion SoH Prediction Challenge --- IA Pau 2026}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Multi-horizon State-of-Health ($\mathrm{SoH}$) forecasting from causal operational histories requires statistical estimators that respect lithium-ion electrochemistry, remain invariant across uncalibrated cell capacities and test domains, and calibrate uncertainty when late-life knee acceleration occurs. Using $148{,}218$ cycle-summary intervals across $N = 131$ cells from three experimental corpora in \texttt{train.parquet}, we formulate and prove the statistical properties of three explainable parametric and state-space models implemented in \texttt{notebooks/B-statistics/}: (1)~\textbf{M1 (\texttt{PhysicsEBPower})}, a dimensionally invariant power-law shrunk via James--Stein / Laplace Empirical Bayes toward Huber-Ridge electrochemical priors; (2)~\textbf{M2 (\texttt{MechanisticAdditiveMAP})}, a closed-form Conjugate Normal-Normal Ridge-MAP decomposition into calendar SEI ($\sqrt{t}$), cyclic wear ($E$), and polarization-gated knee onset ($\psi_{\mathrm{soft}}$); and (3)~\textbf{M3 (\texttt{KalmanLogRateSS})}, a $2 \times 2$ Linear-Gaussian Kalman filter tracking $(\ln(-dS/dE)_j, \gamma_j - 1)$ in $\ln E$ coordinates with noise covariance calibrated by innovation marginal maximum likelihood. Under exact replication of the official protocol (\texttt{ORIGIN\_STRIDE} $= 8$, \texttt{TARGET\_STRIDE} $= 8$), \textbf{M3} lowers 5-fold cell-grouped $\mathrm{MAE}_{\mathrm{macro}}$ from $26.604\%$ (\texttt{mean\_rate}) and $11.065\%$ (\texttt{constant\_cu}) to $5.183\%$, outperforming \texttt{constant\_cu} on $131/131$ cells ($p = 3.05 \times 10^{-23}$, Wilcoxon signed-rank test) with $86.9\%$ empirical 90\% interval coverage, while \textbf{M1} achieves the lowest zero-shot Leave-One-Domain-Out (LODO) transfer error ($5.830\%$). Remarkably, with only $10\%$ of training cells ($\approx 10$ cells per fold), all three physics-grounded estimators already achieve $5.65\%$--$6.35\%$ $\mathrm{MAE}_{\mathrm{macro}}$, less than $0.5\%$ above their full-dataset performance.
+\end{abstract}
+
+\section{Problem Formulation and Identifiability Challenges}
+\label{sec:problem}
+
+\subsection{Causal Multi-Horizon Evaluation Setup}
+Let a battery cell $c \in \{1,\dots,N\}$ be represented by a chronologically ordered sequence of cycle summaries $\{\mathbf{x}_{c,k}\}_{k=0}^{n_c - 1}$, where each vector $\mathbf{x}_{c,k} \in \mathbb{R}^{27}$ contains the $27$ causal observables from cumulative Equivalent Full Cycles $E_{c,k} = \mathrm{EFC}_{c,k}$ and calendar age $t_{c,k} = \mathrm{age\_days}_{c,k}$ through the latest accessible check-up measurement $(E_{c,k}^{\mathrm{cu}}, S_{c,k}^{\mathrm{cu}})$. Neither \texttt{domain\_id} nor true intermediate PCHIP targets $S_{c,k} = \mathrm{soh\_pct}_{c,k}$ are revealed at inference time. At each forecast origin $o \in \{0, 8, 16, \dots\}$, a model receives only the causal prefix $\mathcal{H}_{c,o} = \{\mathbf{x}_{c,0}, \dots, \mathbf{x}_{c,o}\}$ and predicts $\hat{S}_c(E_{c,t} \mid \mathcal{H}_{c,o})$ at future indices $t \in \{o + 8, o + 16, \dots\}$ satisfying $E_{c,t} > E_{c,o}$.
+
+Matching \texttt{officiel/evaluate\_future\_soh.py}, our validation engine (\texttt{evaluation.py}) evaluates an isolated \texttt{copy.deepcopy(model)} per cell and minimizes cell-macro Mean Absolute Error:
+\begin{equation}
+\label{eq:mae_macro}
+\mathrm{MAE}_{\mathrm{macro}} = \frac{1}{N} \sum_{c=1}^{N} \mathrm{MAE}_c, \qquad
+\mathrm{MAE}_c = \frac{1}{|\mathcal{P}_c|} \sum_{(o,t) \in \mathcal{P}_c} \bigl|\hat{S}_c(E_{c,t} \mid \mathcal{H}_{c,o}) - S_{c,t}\bigr|,
+\end{equation}
+supplemented by worst-cell error $\max_c \mathrm{MAE}_c$, optimistic over-prediction rate $\mathbb{P}(\hat{S} - S > 1\%)$, nominal $90\%$ prediction interval coverage/width, 5-fold cell-grouped CV (balanced modulo assignment on sorted unique \texttt{cell\_id}), Leave-One-Domain-Out (LODO) corpus transfer, and training-fraction learning curves ($10\%, 25\%, 50\%, 100\%$).
+
+\subsection{Four Structural Failure Modes of Naive Baselines}
+Inspection of the public corpus (\texttt{train.parquet}: $148{,}218$ rows, $131$ cells, $3$ unlabeled domains) reveals four structural pathologies that defeat naive regressors and motivate our physics-statistical architecture:
+\begin{enumerate}[leftmargin=1.5em,itemsep=0.2em]
+    \item \textbf{Unlabeled nominal capacity heterogeneity:} Currents and charge throughput (\texttt{i\_rms}, \texttt{i\_std}, \texttt{charge\_Ah}, \texttt{discharge\_Ah}) are reported in raw Amperes and Ampere-hours across cells whose true nominal capacities span $2.5\text{ Ah}$, $3.0\text{ Ah}$, and $5.0\text{ Ah}$.
+    \item \textbf{PCHIP non-causality and check-up intermittency:} True remaining capacity is only measured at discrete check-ups (CUs). Computing empirical slopes on check-up rows mixes diagnostic cycles (median $0.182\text{ C}$) with actual aging stress cycles (median $0.534\text{ C}$).
+    \item \textbf{Heavy-tailed outliers in naive rate averaging:} The official \texttt{mean\_rate} baseline averages step-wise raw $-\Delta S / \Delta E$ across cells, allowing brief late-life knee dives to inflate the population slope and yield $\mathrm{MAE}_{\mathrm{macro}} = 26.604\%$ ($129.222\%$ worst cell) in 5-CV. Meanwhile, \texttt{constant\_cu} suffers $11.065\%$ $\mathrm{MAE}_{\mathrm{macro}}$ and is optimistically biased $> 1\%$ on $96.5\%$ of forecasts.
+    \item \textbf{Curvature sign reversal (sublinear SEI vs.\ superlinear knee):} At $25^\circ\mathrm{C}$--$52^\circ\mathrm{C}$, solid-electrolyte interphase (SEI) diffusion causes decelerating fade ($\gamma < 1$, concave-up trajectory), whereas cold lithium plating or active-material isolation induces accelerating knee rollover ($\gamma > 1$) near $80\%$--$85\%$ $\mathrm{SoH}$ (Luh \& Blank, 2024; Attia et al., 2022).
+\end{enumerate}
+
+\section{Causal Domain-Invariant Physics \& Operando Feature Extraction}
+\label{sec:physics}
+
+All physical transformations reside identically in \texttt{physics\_features.py} via \texttt{extract\_cell\_arrays}, \texttt{extract\_causal\_state\_from\_arrays}, and \texttt{extract\_causal\_state}. Numerically exact parity ($\max |\hat{S}_{\mathrm{df}} - \hat{S}_{\mathrm{arr}}| = 0.00 \times 10^{0}$) was verified across all three models in \texttt{run\_experiments.py}.
+
+\subsection{Faraday Nominal Capacity Inference and Regime Separation}
+By Faraday's definition of an Equivalent Full Cycle, total bipolar throughput satisfies $Q_{\mathrm{chg},k} + Q_{\mathrm{dis},k} \approx 2 C_{\mathrm{nom}} \Delta E_k$. From causal prefix $0 \le k \le o$, nominal capacity is estimated robustly as
+\begin{equation}
+\label{eq:faraday_cnom}
+\widehat{C}_{\mathrm{nom},o} = \mathrm{clip}\!\left(\mathrm{median}_{\{k \le o \,:\, \Delta E_k > 0.5\}} \frac{\mathrm{charge\_Ah}_k + \mathrm{discharge\_Ah}_k}{2\,\Delta E_k},\; 0.5,\; 20.0\right),
+\end{equation}
+defaulting to $3.0\text{ Ah}$ when no step has $\Delta E_k > 0.5$. Dimensionless C-rate $c_k = \mathrm{i\_rms}_k / \widehat{C}_{\mathrm{nom},o}$ makes cycling rate invariant across cell sizes. Table~\ref{tab:domains} and Figure~\ref{fig:domains} show that $\widehat{C}_{\mathrm{nom}}$ cleanly separates the three underlying corpora without using \texttt{domain\_id}.
+
+\begin{table}[t]
+\centering
+\caption{Capacity-normalized empirical summary of the three corpora in \texttt{train.parquet} (\texttt{01\_physics\_and\_exploratory\_validation.ipynb}).}
+\label{tab:domains}
+\small
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Domain ID & Label & Cells & Rows & $\widehat{C}_{\mathrm{nom}}$ med (Ah) & $T_{\mathrm{mean}}$ med ($^\circ$C) & $c_{\mathrm{rate}}$ med (C) / $\mathrm{SoC}$ med \\
+\midrule
+\texttt{domain\_b346a28175ee4f3c} & Domain A & $115$ & $130{,}336$ & $3.002$ & $25.85$ & $0.513\text{ C}$ / $0.521$ \\
+\texttt{domain\_d18bae7879e18ee9} & Domain B & $6$ & $5{,}000$ & $5.001$ & $17.90$ & $0.518\text{ C}$ / $0.201$ \\
+\texttt{domain\_e3047dfb4ba7ddb3} & Domain C & $10$ & $12{,}882$ & $2.501$ & $52.22$ & $1.628\text{ C}$ / $0.528$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Simultaneously, we isolate check-up jumps $\mathcal{J}_o = \{0\} \cup \{1 \le k \le o : E_k^{\mathrm{cu}} \ne E_{k-1}^{\mathrm{cu}}\text{ and finite}\}$ and restrict operational medians ($T_c, c_{\mathrm{rate}}, \mathrm{SoC}, \sigma_{\mathrm{SoC}}, \mathrm{rest}$) to the active cycling set $\mathcal{C}_o = \{0 \le k \le o : k \notin \mathcal{J}_o \wedge \Delta E_k > 0.1\}$ (with single-row guard at $o=0$). Distinct CU timestamps yield the causal CU sequence $\{(E_j^{\mathrm{cu}}, S_j^{\mathrm{cu}}, t_j^{\mathrm{cu}})\}_{j=1}^{m_{\mathrm{cu}}}$, anchored at $(E_0, S_0, t_0) = (E_{m_{\mathrm{cu}}}^{\mathrm{cu}}, S_{m_{\mathrm{cu}}}^{\mathrm{cu}}, t_{m_{\mathrm{cu}}}^{\mathrm{cu}})$ if $m_{\mathrm{cu}} \ge 1$ and $(0, 100, 0)$ pre-CU. Future calendar time under stationary usage cadence $\hat{\nu}_o$ (days/EFC) is projected using the trailing window $w_0 = \max(0, o + 1 - \max(32, \lfloor (o+1)/2 \rfloor))$:
+\begin{equation}
+\label{eq:cadence}
+\hat{\nu}_o = \mathrm{clip}\!\left(\frac{t_o - t_{w_0}}{\max(E_o - E_{w_0}, 10^{-3})},\; 0.01,\; 20.0\right)\;\;(o+1 \ge 8), \qquad \hat{t}(E) = \max\!\bigl(0,\; t_o + \hat{\nu}_o(E - E_o)\bigr).
+\end{equation}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\textwidth]{figures/fig01_domains_and_faraday_capacity.png}
+\caption{Left: causal Faraday nominal capacity inference ($\widehat{C}_{\mathrm{nom}}$) isolates Domains A ($3.0\text{ Ah}$), B ($5.0\text{ Ah}$), and C ($2.5\text{ Ah}$). Right: representative $\mathrm{SoH}$ trajectories showing decelerating $\sqrt{E}$ SEI curves and abrupt late-life knee rollover.}
+\label{fig:domains}
+\end{figure}
+
+\subsection{Arrhenius--Tafel--Plating Covariates and Operando Polarization Proxy}
+To capture Waldmann et al.\ (2014) U-shaped temperature kinetics (thermal SEI acceleration above $25^\circ\mathrm{C}$ versus diffusion-limited lithium plating below $25^\circ\mathrm{C}$ coupled with C-rate) and mechanical SEI / C-SiO particle fracture (Schmalstieg et al., 2014; Luh \& Blank, 2024), we construct the $15$-dimensional stress vector $\mathbf{z}_{\mathrm{feat}} \in \mathbb{R}^{15}$ (\texttt{FEATURE\_NAMES}) using $T_{\mathrm{ref}} = 298.15\text{ K}$ ($25^\circ\mathrm{C}$) and $T_K = \max(240.0, T_c + 273.15)$:
+\begin{equation}
+\theta_{\mathrm{hot}} = \left(\frac{1000}{T_{\mathrm{ref}}} - \frac{1000}{T_K}\right)_+, \quad
+\theta_{\mathrm{cold}} = \left(\frac{1000}{T_K} - \frac{1000}{T_{\mathrm{ref}}}\right)_+, \quad
+z_{\mathrm{plate}} = \theta_{\mathrm{cold}} \cdot c_{\mathrm{rate}}, \quad
+z_{\mathrm{soc}+} = (\mathrm{SoC} - 0.55)_+,
+\end{equation}
+together with intercept $1$, $\ln\max(c_{\mathrm{rate}}, 0.05)$, $\ln\max(\sigma_{\mathrm{SoC}}, 0.02)$, $\mathrm{SoC}$, $\ln\max(\hat{\nu}_o, 0.02)$, $\mathrm{rest}$, the four cumulative stress time fractions (cold, hot, high-SoC, high-C normalized by $\max(24 t_o, 1)$), and single-row flag $\mathbb{I}(o=0)$.
+
+Beyond operational stress, internal impedance and Joule heating escalate prior to knee onset (Yang et al., 2017; Severson et al., 2019). Decomposing terminal voltage variance $\sigma_{V,k}^2 \approx (\kappa_{\mathrm{OCV}}\sigma_{\mathrm{SoC},k})^2 + Z_k^2 (\sigma_{I,k}/\widehat{C}_{\mathrm{nom}})^2$ with linearized open-circuit voltage slope $\kappa_{\mathrm{OCV}} = 0.75\text{ V}$ gives the capacity-normalized operando polarization proxy:
+\begin{equation}
+\label{eq:operando_z}
+\hat{Z}_k = \frac{\sqrt{\max\!\bigl(10^{-5},\; \sigma_{V,k}^2 - (\kappa_{\mathrm{OCV}}\sigma_{\mathrm{SoC},k})^2\bigr)}}{\max(\sigma_{I,k}/\widehat{C}_{\mathrm{nom}}, 0.05)}, \quad k \in \mathcal{C}_o.
+\end{equation}
+When $|\mathcal{C}_o| \ge 20$, letting $k_0 = \min(15, \lfloor |\mathcal{C}_o|/3 \rfloor)$ denote initial and recent active-cycling windows and $\Delta T_k = T_{\max,k} - T_{\min,k}$, we extract clipped causal operando shifts appended into $\mathbf{z}_{\mathrm{op}} \in \mathbb{R}^{17}$ (\texttt{OPERANDO\_FEATURE\_NAMES}):
+\begin{equation}
+\Delta \hat{Z}_o = \mathrm{clip}\!\left(\ln\frac{\mathrm{median}(\hat{Z}_{[-k_0:]})}{\max(\mathrm{median}(\hat{Z}_{[:k_0]}), 10^{-4})},\; -1.5,\; 2.5\right), \quad
+\Delta T_{\mathrm{rise},o} = \mathrm{clip}\!\left(\mathrm{median}(\Delta T_{[-k_0:]}) - \mathrm{median}(\Delta T_{[:k_0]}),\; -5.0,\; 15.0\right).
+\end{equation}
+Notebook~\texttt{01} confirms strong monotone physical alignment across all $131$ cells: $\rho_s(\theta_{\mathrm{cold}}c_{\mathrm{rate}}, \ln r_{\mathrm{tot}}) = 0.652$ ($p = 3.24 \times 10^{-17}$), $\rho_s(\sigma_{\mathrm{SoC}}, \ln r_{100}) = 0.567$ ($p = 1.68 \times 10^{-12}$), and strictly causally at $\mathrm{SoH} = 84\%$ ($n = 118$ cells), $\rho_s(\Delta \hat{Z}_o, r_{\mathrm{post}}/r_{\mathrm{pre}}) = 0.596$ ($p = 1.05 \times 10^{-12}$) (Figures~\ref{fig:arrhenius} and~\ref{fig:operando}).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\textwidth]{figures/fig02_arrhenius_plating_mechanisms.png}
+\caption{Empirical verification on active cycling summaries (\texttt{~cu\_jump}): U-shaped Arrhenius/cold-plating acceleration (left, $\rho_s = 0.652$) and early 100-EFC fade scaling with cycle depth $\sigma_{\mathrm{SoC}}$ (right, $\rho_s = 0.567$).}
+\label{fig:arrhenius}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\textwidth]{figures/fig03_operando_impedance_knee_signal.png}
+\caption{Left: causal polarization log-shift $\Delta \hat{Z}_o$ evaluated strictly at $\mathrm{SoH} = 84\%$ ($n = 118$ cells) correlates with subsequent acceleration $r_{\mathrm{post}}/r_{\mathrm{pre}}$ ($\rho_s = 0.596, p = 1.05 \times 10^{-12}$). Right: normalized $\hat{Z}(E)/\hat{Z}_0$ surges prior to the knee cliff in \texttt{cell\_0089f9a65ce50e2b}.}
+\label{fig:operando}
+\end{figure}
+
+\subsection{Huber-Ridge Population Prior Estimator (\texttt{fit\_huber\_ridge})}
+Population prior regression maps $\mathbf{X} \in \mathbb{R}^{M \times p}$ to cell-level target physical parameters $\mathbf{y}$ extracted at truncated prefixes ($e_i \in \{n_c, \min(n_c,9), 1\}$ for \textbf{M1}/\textbf{M2}, $\{n_c, \min(n_c,9)\}$ for \textbf{M3}) so priors remain unbiased at early horizons. To resist heavy-tailed knee anomalies while keeping high-dimensional stress vectors well-conditioned, \texttt{fit\_huber\_ridge} solves via $15$ IRLS iterations:
+\begin{equation}
+\label{eq:huber_irls}
+\hat{\mathbf{w}} = \arg\min_{\mathbf{w} \in \mathbb{R}^p} \left\{ \sum_{i=1}^{M} \rho_\delta(y_i - \mathbf{x}_i^\top \mathbf{w}) + \frac{1}{2}\mathbf{w}^\top \mathbf{P}\mathbf{w} \right\}, \qquad
+w_i^{(t)} = \min\!\left(1,\; \frac{\delta}{|y_i - \mathbf{x}_i^\top \mathbf{w}^{(t-1)}|}\right),
+\end{equation}
+where $\mathbf{P} = \mathrm{diag}(0, \lambda, \dots, \lambda)$ leaves the intercept unpenalized ($\lambda = 3.0$ in \textbf{M1}/\textbf{M2}, $\lambda = 4.0$ in \textbf{M3}), and delivers the Huber--White heteroskedasticity-consistent sandwich covariance:
+\begin{equation}
+\widehat{\mathrm{Cov}}(\hat{\mathbf{w}}) = \mathbf{B}^{-1}\mathbf{M}\mathbf{B}^{-1}, \qquad
+\mathbf{B} = \mathbf{X}^\top \mathbf{W}\mathbf{X} + \mathbf{P}, \qquad
+\mathbf{M} = \mathbf{X}^\top \mathrm{diag}\!\bigl((w_i r_i)^2\bigr)\mathbf{X}, \quad r_i = y_i - \mathbf{x}_i^\top\hat{\mathbf{w}}.
+\end{equation}
+
+\section{Model 1: Empirical Bayes Power-Law Shrinkage (\texttt{M1\_PhysicsEBPower})}
+\label{sec:m1}
+
+\subsection{Dimensionally Invariant Formulation and Three-Stage Estimation}
+Anchored at the latest check-up $(E_0, S_0)$, Bloom et al.\ (2001) and Lu \& Meeker (1993) motivate a power-law loss trajectory scaled at reference cycle life $E_{\mathrm{ref}} = 200.0$:
+\begin{equation}
+\label{eq:m1_traj}
+S(E) = S_0 - r_{\mathrm{ref}}\, E_{\mathrm{ref}}\, \frac{E^\gamma - E_0^\gamma}{E_{\mathrm{ref}}^\gamma} \eqqcolon S_0 - e^{\eta}\, \Psi_\gamma(E; E_0),
+\end{equation}
+where $\eta = \ln r_{\mathrm{ref}}$ is the log characteristic fade rate at $E_{\mathrm{ref}}$ (invariant to linear rescaling of $E$ in $r_{\mathrm{ref}}$) and $\gamma$ governs trajectory curvature ($\gamma < 1$ sublinear diffusion, $\gamma = 1$ linear wear, $\gamma > 1$ accelerating knee). Priors $(\mu_\eta, \mu_\gamma) = (\mathbf{z}_{\mathrm{feat}}^\top \hat{\mathbf{w}}_\eta,\; \mathrm{clip}(\mathbf{z}_{\mathrm{feat}}^\top \hat{\mathbf{w}}_\gamma, 0.45, 1.35))$ have robust MAD prior dispersion $\tau_\eta = \mathrm{clip}(1.4826\,\mathrm{med}|\mathbf{r}_\eta|, 0.5, 1.2)$ ($\mathbf{0.6067}$ on full data) and $\tau_\gamma = \mathrm{clip}(1.4826\,\mathrm{med}|\mathbf{r}_\gamma|, 0.2, 0.5)$ ($\mathbf{0.3019}$), with check-up observation noise $\sigma_\varepsilon = 0.20\%$. Posterior updates adapt cleanly by information regime (\texttt{\_solve\_cell\_posterior}):
+\begin{itemize}[leftmargin=1.5em,itemsep=0.2em]
+    \item \textbf{Prior / single-row regime ($m_{\mathrm{cu}} < 2$):} If $o=0$ and $m_{\mathrm{cu}} = 1$, operational variance is unobserved, so $r_{\mathrm{ref}} = r_{o0} = 0.0386$ (training population median), $\gamma = 0.65$; otherwise $r_{\mathrm{ref}} = \exp(\mathrm{clip}(\mu_\eta, -9, 1.5))$, $\gamma = \min(\mu_\gamma, 0.85)$, shrinkage weight $w_{\mathrm{EB}} = 0$, $\mathrm{Var}(\eta) = \tau_\eta^2$.
+    \item \textbf{Closed-form James--Stein regime ($m_{\mathrm{cu}} = 2$):} With a single check-up interval of span $\Delta E = E_0 - E_1^{\mathrm{cu}} > 0$, exponent curvature is unidentifiable, so $\gamma = 0.65$. Let $r_{\mathrm{obs}} = \max(10^{-4}, (S_1^{\mathrm{cu}} - S_0)/\Psi_{0.65}(E_0; E_1^{\mathrm{cu}}))$. James--Stein shrinkage blends cell rate toward the physics prior:
+    \begin{equation}
+    \label{eq:m1_js}
+    \hat{\eta}_{\mathrm{EB}} = w_{\mathrm{EB}}\ln r_{\mathrm{obs}} + (1 - w_{\mathrm{EB}})\mu_\eta, \qquad
+    w_{\mathrm{EB}} = \frac{\Delta E}{\Delta E + 20.0}, \qquad
+    \mathrm{Var}_{\mathrm{post}}(\eta) = (1 - w_{\mathrm{EB}})^2\tau_\eta^2 + w_{\mathrm{EB}}^2 (0.25)^2.
+    \end{equation}
+    \item \textbf{Laplace MAP regime ($m_{\mathrm{cu}} \ge 3$):} Over $\gamma \in \mathcal{G}_{\mathrm{fit}} = \{0.45, 0.55, 0.65, 0.78, 0.92, 1.08, 1.25, 1.45\}$, using recency weights $\omega_j = \exp(-(E_0 - E_j^{\mathrm{cu}})/600.0)$, anchor residuals $y_j = S_j^{\mathrm{cu}} - S_0 > 0$, and negative basis values $x_j = \Psi_\gamma(E_j^{\mathrm{cu}}; E_0) < 0$, we initialize $\eta^{(0)} = 0.7\ln r_{\mathrm{OLS}} + 0.3\mu_\eta$ and run $5$ damped Newton--Raphson updates minimizing the Laplace MAP negative log-posterior:
+    \begin{equation}
+    \label{eq:m1_map}
+    \mathcal{L}_c(\eta, \gamma) = \frac{1}{2\sigma_\varepsilon^2}\sum_{j=1}^{m_{\mathrm{cu}}-1}\omega_j\bigl(y_j + e^\eta x_j\bigr)^2 + \frac{(\eta - \mu_\eta)^2}{2\tau_\eta^2} + \frac{(\gamma - \mu_\gamma)^2}{2\tau_\gamma^2}.
+    \end{equation}
+\end{itemize}
+
+\subsection{Statistical Properties of \textbf{M1}}
+\begin{proposition}[Shrinkage Weight, Conditional Bias, \& James--Stein Dominance]
+\label{prop:m1_shrink}
+At the Laplace MAP solution $(\hat{\eta}, \hat{\gamma})$ with observed Fisher information $I_c = \sigma_\varepsilon^{-2}\sum_{j=1}^{m_{\mathrm{cu}}-1}\omega_j\bigl[(e^{\hat{\eta}}x_j)^2 + (y_j + e^{\hat{\eta}}x_j)e^{\hat{\eta}}x_j\bigr]$, the log-rate shrinkage factor is $w_{\mathrm{EB}} = I_{c,+}/(I_{c,+} + \tau_\eta^{-2})$ and the Laplace posterior variance is $\mathrm{Var}_{\mathrm{post}}(\eta) = (I_{c,+} + \tau_\eta^{-2})^{-1}$. In the exact normal conjugate $m_{\mathrm{cu}}=2$ model where $\ln r_{\mathrm{obs}} \mid \eta_c \sim \mathcal{N}(\eta_c, \sigma_{\mathrm{obs}}^2)$:
+\begin{enumerate}[leftmargin=1.5em,itemsep=0.15em]
+    \item \emph{Conditional bias \& MSE:} $\mathbb{E}[\hat{\eta}_{\mathrm{EB}} - \eta_c \mid \eta_c, \mathbf{z}_c] = -(1 - w_{\mathrm{EB}})(\eta_c - \mu_\eta)$ and $\mathrm{MSE}(\hat{\eta}_{\mathrm{EB}} \mid \eta_c) = w_{\mathrm{EB}}^2\sigma_{\mathrm{obs}}^2 + (1 - w_{\mathrm{EB}})^2(\eta_c - \mu_\eta)^2$.
+    \item \emph{Strict MSE dominance condition:} Comparing against the unshrunk estimator ($\mathrm{MSE} = \sigma_{\mathrm{obs}}^2$), we have $\mathrm{MSE}(\hat{\eta}_{\mathrm{EB}} \mid \eta_c) < \mathrm{MSE}(\ln r_{\mathrm{obs}} \mid \eta_c)$ if and only if
+    \begin{equation}
+    (\eta_c - \mu_\eta)^2 < \sigma_{\mathrm{obs}}^2\,\frac{1 + w_{\mathrm{EB}}}{1 - w_{\mathrm{EB}}} = \sigma_{\mathrm{obs}}^2\left(1 + \frac{\Delta E}{10}\right).
+    \end{equation}
+\end{enumerate}
+Empirically on \texttt{train.parquet}, $w_{\mathrm{EB}}$ shifts smoothly from median $0.685$ (IQR $[0.573, 0.708]$, $n=1{,}513$) at $m_{\mathrm{cu}} = 2$ to $0.999$ (IQR $[0.999, 1.000]$, $n=16{,}412$) for $m_{\mathrm{cu}} \ge 3$, trusting cell data once check-ups span sufficient cycles.
+\end{proposition}
+Prediction intervals propagate $(\eta, \gamma)$ uncertainty via first-order delta method (\texttt{\_evaluate\_post}):
+\begin{equation}
+\label{eq:m1_pi}
+\widehat{\sigma}_1(E) = \pi_{\mathrm{scale},1} \sqrt{0.35^2 + L(E)^2\,\mathrm{Var}_{\mathrm{post}}(\eta) + \left(\frac{\partial L(E)}{\partial \gamma}\right)^2\mathrm{Var}_{\mathrm{post}}(\gamma)}, \qquad \mathrm{Var}_{\mathrm{post}}(\gamma) = 0.35\tau_\gamma^2,
+\end{equation}
+where $\pi_{\mathrm{scale},1} = 1.7248$ is calibrated by taking the median across training cells of per-cell $90\%$ standardized residual quantiles divided by $z_{0.95} = 1.6449$, multiplied by a $1.15\times$ finite-sample safety factor clipped to $[0.8, 2.5]$.
+
+\section{Model 2: Mechanistic Additive Conjugate MAP (\texttt{M2\_MechanisticAdditiveMAP})}
+\label{sec:m2}
+
+\subsection{Three-Mechanism Additive Basis \& Conditioning Gate}
+Following Ploehn et al.\ (2004), Schmalstieg et al.\ (2014), and Attia et al.\ (2022), capacity fade separates into Fickian calendar SEI diffusion ($\sqrt{t}$), cyclic mechanical wear ($E$), and late-life soft-knee escalation ($\psi_{\mathrm{soft}}(u) = W_k\ln(1 + e^{u/W_k})$, $W_k = 120.0\text{ EFC}$):
+\begin{equation}
+\label{eq:m2_raw}
+S_{\mathrm{raw}}(E) = S_0 - \theta_1\bigl(\sqrt{\hat{t}(E)} - \sqrt{t_0}\bigr) - \theta_2(E - E_0) - \theta_3\bigl(\psi_{\mathrm{soft}}(E - \hat{E}_k) - \psi_{\mathrm{soft}}(E_0 - \hat{E}_k)\bigr).
+\end{equation}
+During training (\texttt{fit}), full-cell trajectories yield nonnegative mechanism loadings $\boldsymbol{\theta}_c^{\mathrm{NNLS}} \ge \mathbf{0}$ via \texttt{scipy.optimize.nnls} using $\hat{E}_{k,c}$ at first $\mathrm{SoH} \le 82\%$ (or $0.9 E_{\max,c}$), and \texttt{fit\_huber\_ridge} ($\delta = 0.8, \lambda = 3.0$) fits shifted log-priors $\mathbf{w}_m$ on $\mathbf{z}_{\mathrm{op}}$ with floor vector $\mathbf{c} = (0.05, 0.002, 0.002)^\top$ (\texttt{THETA\_FLOORS}). At inference, $\mu_{\theta,m} = \max(\epsilon_m, \exp(\mathbf{z}_{\mathrm{op}}^\top \mathbf{w}_m) - c_m)$.
+
+At origin $(E_0, S_0)$, we compute a 2-basis Bayesian estimate $\hat{\boldsymbol{\theta}}_{(2)} \in \mathbb{R}_+^2$ ($\theta_1, \theta_2$) first using recency weights $\omega_j = \exp(-(E_0 - E_j^{\mathrm{cu}})/450.0)$ and noise variance $\sigma_\varepsilon^2 = 0.09$, obtain instantaneous fade rate $r_{\mathrm{cur}} = \hat{\theta}_{1}\hat{\nu}_o / (2\sqrt{\max(t_0, 0.5)}) + \hat{\theta}_2$, and set the causal knee onset $\hat{E}_k = E_0 + (S_0 - 82.0)_+/r_{\mathrm{cur}}$ if $S_0 > 82$ else $E_0 - 60.0$. Crucially, before $84\%$ $\mathrm{SoH}$, $\psi_{\mathrm{soft}}$ is collinear with linear wear; thus \texttt{use\_3basis} activates $\theta_3$ only when $m_{\mathrm{cu}} \ge 3$ and $\neg(S_0 > 84.0 \wedge \Delta\hat{Z}_o < 0.12)$. Below $S_{\mathrm{sat}} = 46.0\%$, smooth deep-depletion saturation prevents negative capacity collapse:
+\begin{equation}
+\label{eq:sat}
+S(E) = S_{\mathrm{floor}} + (S_{\mathrm{sat}} - S_{\mathrm{floor}})\exp\!\left(-\frac{S_{\mathrm{sat}} - S_{\mathrm{raw}}(E)}{S_{\mathrm{sat}} - S_{\mathrm{floor}}}\right) \quad (S_{\mathrm{raw}} \le S_{\mathrm{sat}}), \qquad S_{\mathrm{floor}} = 32.0\%.
+\end{equation}
+
+\subsection{Conjugate Posterior Covariance and Effective Degrees of Freedom}
+For past check-up rows $j \in \{1,\dots,m_{\mathrm{cu}}-1\}$, let $y_j = S_0 - S_j^{\mathrm{cu}} \le 0$ and active basis rows $\boldsymbol{\phi}_j^\top = \bigl(\sqrt{t_j^{\mathrm{cu}}} - \sqrt{t_0},\; E_j^{\mathrm{cu}} - E_0\bigr)$ (if $p_{\mathrm{act}}=2$) or appended with $\psi_{\mathrm{soft}}(E_j^{\mathrm{cu}} - \hat{E}_k) - \psi_{\mathrm{soft}}(E_0 - \hat{E}_k)$ (if $p_{\mathrm{act}}=3$), forming design matrix $\mathbf{\Phi} \in \mathbb{R}^{(m_{\mathrm{cu}}-1)\times p_{\mathrm{act}}}$ satisfying $\mathbf{\Phi}\boldsymbol{\theta} \approx \mathbf{y}$. With diagonal prior precision $\mathbf{\Lambda}_0 = \mathrm{diag}(s_1^{-2}, \dots, s_{p_{\mathrm{act}}}^{-2})$ where $s_m = \max(0.8\mu_{\theta,m}, s_{\min,m})$ ($s_{\min} = (0.25, 0.01, \mathrm{sd}_3)$), Conjugate Normal-Normal updating yields closed form (\texttt{\_solve\_cell\_map}):
+\begin{equation}
+\label{eq:m2_conj}
+\mathbf{I}_{\mathrm{obs}} = \frac{\mathbf{\Phi}^\top \mathbf{W} \mathbf{\Phi}}{\sigma_\varepsilon^2}, \qquad
+\mathbf{\Sigma}_{\mathrm{post}} = \bigl(\mathbf{I}_{\mathrm{obs}} + \mathbf{\Lambda}_0\bigr)^{-1}, \qquad
+\hat{\boldsymbol{\theta}}_{\mathrm{MAP}} = \max\!\left(\mathbf{\Sigma}_{\mathrm{post}}\!\left(\frac{\mathbf{\Phi}^\top \mathbf{W}\mathbf{y}}{\sigma_\varepsilon^2} + \mathbf{\Lambda}_0\boldsymbol{\mu}_\theta\right),\; \mathbf{0}\right).
+\end{equation}
+
+\begin{proposition}[Conjugate Hat Matrix, Spectral Shrinkage Bound, \& Predictive Variance]
+\label{prop:m2_dof}
+Define the Bayesian hat matrix $\mathbf{H} = \mathbf{W}^{1/2}\mathbf{\Phi}\mathbf{\Sigma}_{\mathrm{post}}\mathbf{\Phi}^\top\mathbf{W}^{1/2}/\sigma_\varepsilon^2$ on interior positive orthant $\hat{\boldsymbol{\theta}}_{\mathrm{MAP}} > \mathbf{0}$. Then:
+\begin{enumerate}[leftmargin=1.5em,itemsep=0.15em]
+    \item \emph{Effective degrees of freedom:} $\mathrm{df}_{\mathrm{eff}} = \mathrm{tr}(\mathbf{H}) = \mathrm{tr}(\mathbf{\Sigma}_{\mathrm{post}}\mathbf{I}_{\mathrm{obs}})$. Transforming $\tilde{\mathbf{I}} = \mathbf{\Lambda}_0^{-1/2}\mathbf{I}_{\mathrm{obs}}\mathbf{\Lambda}_0^{-1/2}$ with eigenvalues $\{d_r \ge 0\}_{r=1}^{p_{\mathrm{act}}}$, $\mathrm{df}_{\mathrm{eff}} = \sum_{r=1}^{p_{\mathrm{act}}} \frac{d_r}{d_r + 1} \in [0, p_{\mathrm{act}})$.
+    \item \emph{Conditional bias \& variance:} $\mathbb{E}[\hat{\boldsymbol{\theta}}_{\mathrm{unclamped}} - \boldsymbol{\theta} \mid \boldsymbol{\theta}] = \mathbf{\Sigma}_{\mathrm{post}}\mathbf{\Lambda}_0(\boldsymbol{\mu}_\theta - \boldsymbol{\theta})$, while $\mathrm{Cov}(\hat{\boldsymbol{\theta}}_{\mathrm{MAP}} \mid \mathbf{y}) = \mathbf{\Sigma}_{\mathrm{post}}$ directly yields analytical $90\%$ prediction intervals via quadratic basis propagation plus long-horizon cadence drift:
+    \begin{equation}
+    \widehat{\sigma}_2(E) = \pi_{\mathrm{scale},2}\sqrt{0.35^2 + \Delta\boldsymbol{\phi}(E)^\top \mathbf{\Sigma}_{\mathrm{post}} \Delta\boldsymbol{\phi}(E) + \bigl(0.008\,(E - E_0)_+\bigr)^2}, \qquad \pi_{\mathrm{scale},2} = 1.9768.
+    \end{equation}
+\end{enumerate}
+On \texttt{train.parquet}, empirical $\mathrm{df}_{\mathrm{eff}}$ rises cleanly from median $0.976$ ($\max 0.997$) at $m_{\mathrm{cu}} = 2$ to median $2.540$ (IQR $[1.871, 2.809]$, $\max 2.966$) for $m_{\mathrm{cu}} \ge 3$, automatically preventing overfitting on sparse CU histories.
+\end{proposition}
+
+\section{Model 3: Linear-Gaussian Log-Rate \& Exponent Kalman Filter (\texttt{M3\_KalmanLogRateSS})}
+\label{sec:m3}
+
+\subsection{Log-EFC State-Space Representation and Innovation Marginal MLE}
+Because power-law trajectories satisfy $\ln(-dS/dE) = \ln r_{\mathrm{ref}} + \ln \gamma + (\gamma - 1)\ln(E / E_{\mathrm{ref}})$, curvature changes linearly in $u = \ln E$. Across check-up intervals $[E_j^{\mathrm{cu}}, E_{j+1}^{\mathrm{cu}}]$ ($j=0,\dots,m_{\mathrm{cu}}-2$), let $u_j = \ln\sqrt{\max(E_j^{\mathrm{cu}}, 0.5)\max(E_{j+1}^{\mathrm{cu}}, 1.0)}$ be the geometric midpoint coordinate, and let interval log-fade-rate observations be
+\begin{equation}
+y_j = \ln\frac{\max(S_j^{\mathrm{cu}} - S_{j+1}^{\mathrm{cu}}, 10^{-4})}{\max(E_{j+1}^{\mathrm{cu}} - E_j^{\mathrm{cu}}, 0.5)}.
+\end{equation}
+Tracking the latent state $\mathbf{s}_j = [\ln(-dS/dE)_j,\; \gamma_j - 1]^\top = [x_j, g_j]^\top$ gives an exact linear-Gaussian state-space model (Gebraeel et al., 2005; Saha \& Goebel, 2009):
+\begin{align}
+\mathbf{s}_j &= \mathbf{F}(\Delta u_j)\mathbf{s}_{j-1} + \boldsymbol{\eta}_j, &
+\mathbf{F}(\Delta u_j) &= \begin{pmatrix} 1 & \Delta u_j \\ 0 & 1 \end{pmatrix}, &
+\mathbf{Q}_j &= \begin{pmatrix} q_x \Delta u_j + 0.004 & 0 \\ 0 & q_g \Delta u_j + 0.002 \end{pmatrix}, \\
+y_j &= \mathbf{h}^\top \mathbf{s}_j + \nu_j, &
+\mathbf{h} &= \begin{pmatrix} 1 \\ 0 \end{pmatrix}, &
+R_j &= R_0 + \frac{2.0}{\max(\Delta E_j, 5.0)} + \frac{0.03}{\max(\Delta S_j, 0.3)},
+\end{align}
+where $\Delta u_j = \max(0, u_j - u_{j-1})$ and $R_j$ explicitly inflates measurement variance on short check-up spans ($\Delta E_j$) or tiny capacity drops ($\Delta S_j$). Initial state $\mathbf{s}_{0|0} = [x_{\mathrm{ref}} + g_0(u_0 - \ln E_{\mathrm{ref}}),\; g_0]^\top$ ($\mathbf{P}_{0|0} = \mathrm{diag}(0.55^2, 0.25^2)$) is seeded by Huber-Ridge priors $\mathbf{w}_x, \mathbf{w}_g$ (plus post-$82\%$ slope prior $\mathbf{w}_{\mathrm{post}}$) on $\mathbf{z}_{\mathrm{op}}$ ($\lambda = 4.0$). Notice $x_{\mathrm{ref}} = \ln(r_{\mathrm{ref}}\gamma)$, matching the exact instantaneous derivative at $E_{\mathrm{ref}}$.
+
+Process and noise hyperparameters $(q_x, q_g, R_0)$ are learned from all training sequences with $m_{\mathrm{cu}} \ge 3$ by minimizing the negative marginal log-likelihood of exact Kalman innovations via bounded \texttt{L-BFGS-B} ($\ln q_x \in [-4.0, -1.4]$, $\ln q_g \in [-6.0, -1.0]$, $\ln R_0 \in [-5.0, -1.5]$):
+\begin{equation}
+\label{eq:kalman_mle}
+\ell(q_x, q_g, R_0) = \frac{1}{2} \sum_{c : m_{\mathrm{cu},c}\ge 3} \sum_{j=0}^{m_{\mathrm{cu},c}-2} \left( \ln S_{\mathrm{inn},c,j} + \frac{e_{c,j}^2}{S_{\mathrm{inn},c,j}} \right), \qquad S_{\mathrm{inn},c,j} = P_{j|j-1,00} + R_{c,j}.
+\end{equation}
+with $\mathbf{P}_{0|-1} \coloneqq \mathbf{P}_{0|0} = \mathrm{diag}(0.55^2, 0.25^2)$, $\mathbf{s}_{0|-1} \coloneqq \mathbf{s}_{0|0}$, and time-update propagation $(\mathbf{s}_{j|j-1}, \mathbf{P}_{j|j-1}) = (\mathbf{F}(\Delta u_j)\mathbf{s}_{j-1|j-1},\, \mathbf{F}(\Delta u_j)\mathbf{P}_{j-1|j-1}\mathbf{F}(\Delta u_j)^\top + \mathbf{Q}_j)$ for $j \ge 1$. On the full corpus (\texttt{estimator\_diagnostics.json}), MLE recovers $q_x = 0.2466$ ($= e^{-1.4}$, upper boundary indicating abrupt regime transitions), $q_g = 0.0721$, and $R_0 = 0.2231$.
+
+\subsection{Robust Riccati Filtering, Analytical Rate Integration, and Knee Coupling}
+At inference (\texttt{\_kalman\_filter\_cell}, \texttt{\_solve\_cell\_state}), check-up glitches are rejected by Huber-clipping innovations $e_j^{\mathrm{clip}} = \mathrm{clip}(y_j - x_{j|j-1}, -2.5\sqrt{S_{\mathrm{inn},j}}, 2.5\sqrt{S_{\mathrm{inn},j}})$, updating $\mathbf{s}_{j|j} = \mathbf{s}_{j|j-1} + \mathbf{K}_j e_j^{\mathrm{clip}}$ with Kalman gain $\mathbf{K}_j = \mathbf{P}_{j|j-1}\mathbf{h}/S_{\mathrm{inn},j}$, and advancing $(\mathbf{s}_{E_0}, \mathbf{P}_{E_0})$ from midpoint $u_{\mathrm{last}}$ to anchor $\ln\max(E_0, 1.0)$. Letting $E_b = \max(E_0, 1.0)$, $\hat{\gamma} = \hat{g}_{\mathrm{post}} + 1$, and $r_{E_0} = \exp(\hat{x}_{E_0})$, integrating $dS/dE = -r_{E_0}(E/E_b)^{\hat{\gamma}-1}$ yields closed-form loss:
+\begin{equation}
+\label{eq:m3_int}
+L(E) = \begin{cases}
+\displaystyle r_{E_0}\,\frac{E^{\hat{\gamma}} - E_b^{\hat{\gamma}}}{\hat{\gamma}\,E_b^{\hat{\gamma}-1}}, & |\hat{\gamma}| \ge 10^{-3}, \\[1.1ex]
+\displaystyle r_{E_0}\,E_b\,\ln(E / E_b), & |\hat{\gamma}| < 10^{-3}.
+\end{cases}
+\end{equation}
+When $m_{\mathrm{cu}} \ge 2$ and $S_0 > 82\%$ while operando polarization shifts positively ($\Delta \hat{Z}_o > 0.12$) or curvature inflects upward ($m_{\mathrm{cu}} \ge 4 \wedge \hat{g}_{\mathrm{post}} > 0.05$), an operando knee excess rate $r_{\mathrm{extra}} = \max(0, 0.5(r_{\mathrm{post}} - r_{E_0}))\cdot \mathrm{clip}(2(\Delta\hat{Z}_o - 0.05), 0, 1)$ activates linearly past $\hat{E}_{82} = E_0 + (S_0 - 82)/r_{E_0}$, followed by the saturation map (\ref{eq:sat}) below $46\%$.
+
+\begin{proposition}[Minimum-Variance Recursion, Innovation Martingale, \& Predictive Variance]
+\label{prop:m3_kalman}
+Under the linear-Gaussian state-space model with exact $(q_x, q_g, R_0)$ and unclipped updates:
+\begin{enumerate}[leftmargin=1.5em,itemsep=0.15em]
+    \item \emph{Conditional optimality \& contraction:} $\mathbf{s}_{j|j} = \mathbb{E}[\mathbf{s}_j \mid \mathcal{F}_j]$ minimizes conditional MSE over all measurable functions of $\{y_0,\dots,y_j\}$, with posterior scalar rate variance strictly contracting at each update: $P_{j|j,00} = P_{j|j-1,00}(1 - P_{j|j-1,00}/S_{\mathrm{inn},j}) < P_{j|j-1,00}$.
+    \item \emph{Innovation martingale:} Standardized innovations $\tilde{e}_j = (y_j - \mathbf{h}^\top\mathbf{s}_{j|j-1})/\sqrt{S_{\mathrm{inn},j}}$ are uncorrelated mean-zero unit-variance variables: $\mathbb{E}[\tilde{e}_j \mid \mathcal{F}_{j-1}] = 0$ and $\mathbb{E}[\tilde{e}_j\tilde{e}_k] = \delta_{jk}$. On all $n = 1{,}772$ check-up intervals across $131$ cells, observed $\tilde{e}_j$ achieve mean $0.181$, median $0.001$, and standard deviation $1.061$ (Figure~\ref{fig:diag}c).
+    \item \emph{Future horizon uncertainty:} Approximating $L(E)$ sensitivity over logarithmic horizon $\Delta u = (\ln E - \ln E_b)_+$, the analytical predictive standard deviation is (\texttt{\_evaluate\_kalman}):
+    \begin{equation}
+    \widehat{\sigma}_3(E) = \pi_{\mathrm{scale},3}\sqrt{0.35^2 + L(E)^2\left(P_{E_0,00} + \Delta u\, P_{E_0,01} + \frac{\Delta u^2}{4}P_{E_0,11} + \frac{1}{2}q_x\Delta u\right)}, \qquad \pi_{\mathrm{scale},3} = 1.4440.
+    \end{equation}
+\end{enumerate}
+\end{proposition}
+
+\section{Experimental Validation \& Quantitative Results}
+\label{sec:results}
+
+\subsection{Overall Cross-Validation and Corpus-Transfer Performance}
+Table~\ref{tab:summary} summarizes exact metrics from \texttt{results/summary\_metrics.csv} and \texttt{results/per\_cell\_cv.csv}. Every physics-statistical model cuts 5-CV error by $>43\%$ against \texttt{constant\_cu} ($11.065\%$) and $>76\%$ against \texttt{mean\_rate} ($26.604\%$).
+
+\begin{table}[t]
+\centering
+\caption{Overall 5-Fold Cell-Grouped CV and Leave-One-Domain-Out (LODO) corpus transfer across $N = 131$ cells (\texttt{summary\_metrics.csv}, \texttt{per\_cell\_cv.csv}).}
+\label{tab:summary}
+\small
+\begin{tabular}{@{}llccccccccc@{}}
+\toprule
+Model & Prot. & $\mathrm{MAE}_{\mathrm{macro}}$ & Med (IQR) & Worst & Dom A & Dom B & Dom C & $\mathrm{PI}_{90}$ Cov (W) & $\mathrm{Opt}_{>1\%}$ & Time (Tr / Inf) \\
+\midrule
+\texttt{mean\_rate} & 5-CV & $26.604$ & $17.85$ ($20.56$) & $129.22$ & $27.040$ & $15.450$ & $28.289$ & --- & $0.199$ & $0.16\text{s}$ / $2.48\text{s}$ \\
+\texttt{mean\_rate} & LODO & $14.970$ & $11.58$ ($11.56$) & $85.07$ & $13.593$ & $16.248$ & $30.032$ & --- & $0.292$ & $0.07\text{s}$ / $2.52\text{s}$ \\
+\texttt{constant\_cu} & 5-CV/LODO & $11.065$ & $10.29$ ($4.80$) & $25.58$ & $11.186$ & $9.473$ & $10.631$ & --- & $0.965$ & $0.06\text{s}$ / $2.45\text{s}$\textsuperscript{\dag} \\
+\midrule
+\textbf{M2} Additive MAP & 5-CV & $6.237$ & $5.39$ ($5.53$) & $17.50$ & $6.192$ & $7.187$ & $6.196$ & $0.783$ ($27.89$) & $0.405$ & $2.48\text{s}$ / $9.11\text{s}$ \\
+\textbf{M2} Additive MAP & LODO & $6.473$ & $5.65$ ($5.57$) & $17.97$ & $6.300$ & $7.608$ & $7.785$ & $0.757$ ($25.87$) & $0.408$ & $7.54\text{s}$ / $24.62\text{s}$ \\
+\textbf{M1} EB Power-Law & 5-CV & $5.588$ & $4.88$ ($4.31$) & $16.48$ & $5.557$ & $6.945$ & $5.121$ & $0.844$ ($26.08$) & $0.403$ & $4.46\text{s}$ / $17.90\text{s}$ \\
+\textbf{M1} EB Power-Law & LODO & $\mathbf{5.830}$ & $\mathbf{4.95}$ ($4.80$) & $17.38$ & $\mathbf{5.781}$ & $7.443$ & $\mathbf{5.426}$ & $\mathbf{0.848}$ ($28.93$) & $0.427$ & $2.27\text{s}$ / $17.56\text{s}$ \\
+\textbf{M3} Kalman SS & 5-CV & $\mathbf{5.183}$ & $\mathbf{4.48}$ ($3.75$) & $\mathbf{15.87}$ & $\mathbf{5.257}$ & $\mathbf{5.735}$ & $\mathbf{4.008}$ & $\mathbf{0.869}$ ($34.43$) & $0.438$ & $14.40\text{s}$ / $16.16\text{s}$ \\
+\textbf{M3} Kalman SS & LODO & $6.020$ & $5.11$ ($4.72$) & $\mathbf{16.76}$ & $5.974$ & $\mathbf{6.070}$ & $6.516$ & $0.791$ ($29.62$) & $0.451$ & $42.44\text{s}$ / $62.79\text{s}$ \\
+\bottomrule
+\end{tabular}
+\par\vspace{0.2em}\footnotesize\textsuperscript{\dag}\texttt{constant\_cu} has identical predictions under both protocols; LODO runtime is $0.03\text{s}$ / $2.49\text{s}$.
+\end{table}
+
+Two-sided paired Wilcoxon signed-rank tests across all $N=131$ cells in 5-CV confirm statistically significant gains: \textbf{M3} outperforms \textbf{M1} on $86/131$ cells ($65.6\%$, median $\Delta\mathrm{MAE} = -0.366\%$, $p = 3.57 \times 10^{-4}$), \textbf{M3} outperforms \textbf{M2} on $97/131$ cells ($74.0\%$, $\Delta = -0.709\%$, $p = 7.33 \times 10^{-10}$), \textbf{M1} outperforms \textbf{M2} on $90/131$ cells ($68.7\%$, $\Delta = -0.593\%$, $p = 8.73 \times 10^{-7}$), and \textbf{M3} beats \texttt{constant\_cu} on $131/131$ cells ($100.0\%$, $\Delta = -6.021\%$, $p = 3.05 \times 10^{-23}$). Conversely, in zero-shot unseen-domain LODO transfer, \textbf{M1} retains the lowest average error ($5.830\%$, only $+0.242\%$ generalization gap vs.\ 5-CV) and best $84.8\%$ coverage because its global $15$-feature log-rate prior extrapolates smoothly without relying on post-knee rate parameters (\textbf{M3} drops slightly from $4.008\%$ to $6.516\%$ on unseen high-temperature Domain~C).
+
+\subsection{Stage, Horizon, and Sample-Efficiency Breakdown}
+Table~\ref{tab:stage_lc} (illustrated in Figures~\ref{fig:comp} and~\ref{fig:lc}) details error contraction across check-up accumulation, horizon bins, and training set subsampling:
+\begin{itemize}[leftmargin=1.5em,itemsep=0.15em]
+    \item \textbf{Check-up assimilation ($n_{\mathrm{cu}} = 1 \to \ge 3$):} All three models share the identical $o=0$ cold-start error ($7.175\%$) when no cycling window exists. Once cycling begins ($n_{\mathrm{cu}}=2 \to \ge 3$), Kalman state tracking cuts \textbf{M3} error to $5.165\%$ at $n_{\mathrm{cu}}=2$ and $3.356\%$ for $n_{\mathrm{cu}}\ge 3$.
+    \item \textbf{Horizon scaling:} Up to $300$ EFC ahead, \textbf{M3} maintains $1.187\%$ ($0$--$100$) and $2.210\%$ ($100$--$300$), scaling gracefully to $6.353\%$ even past $1{,}200$ EFC where \texttt{mean\_rate} explodes to $115.078\%$.
+    \item \textbf{Extreme data efficiency ($10\%$ training cells):} Trained on roughly $10$ cells per fold, \textbf{M3} already reaches $5.652 \pm 0.107\%$ $\mathrm{MAE}_{\mathrm{macro}}$, confirming that mechanistic priors replace large sample sizes.
+\end{itemize}
+
+\begin{table}[t]
+\centering
+\caption{5-CV error by check-up stage and horizon (\texttt{stage\_horizon\_breakdown.csv}) and training fraction learning curves (\texttt{learning\_curves.csv}, mean $\pm$ sd over 3 seeds).}
+\label{tab:stage_lc}
+\small
+\begin{tabular}{@{}lcccc|ccccc|ccc@{}}
+\toprule
+& \multicolumn{4}{c|}{Check-up Stage} & \multicolumn{5}{c|}{Forecast Horizon (EFC)} & \multicolumn{3}{c}{Train Cells Fraction} \\
+Model & $o=0$ & $n_{\mathrm{cu}}=1$ & $n_{\mathrm{cu}}=2$ & $n_{\mathrm{cu}}\ge 3$ & $0$--$100$ & $100$--$300$ & $300$--$600$ & $600$--$1200$ & $1200+$ & $10\%$ & $25\%$ & $50\%$ \\
+\midrule
+\texttt{mean\_rate} & $32.29$ & $31.18$ & $35.16$ & $33.96$ & $6.241$ & $14.660$ & $30.027$ & $56.910$ & $115.078$ & --- & --- & --- \\
+\texttt{constant\_cu} & $16.82$ & $17.07$ & $14.42$ & $7.11$ & $2.626$ & $5.067$ & $8.008$ & $11.743$ & $16.521$ & --- & --- & --- \\
+\textbf{M2} Add. MAP & $7.18$ & $7.97$ & $5.90$ & $4.00$ & $1.392$ & $2.811$ & $4.381$ & $6.009$ & $7.121$ & $6.35\pm.05$ & $6.37\pm.07$ & $6.29\pm.02$ \\
+\textbf{M1} EB Power & $7.18$ & $8.75$ & $6.75$ & $3.53$ & $1.230$ & $2.398$ & $3.809$ & $5.531$ & $6.878$ & $5.82\pm.04$ & $5.73\pm.04$ & $5.69\pm.02$ \\
+\textbf{M3} Kalman SS & $\mathbf{7.18}$ & $\mathbf{7.71}$ & $\mathbf{5.17}$ & $\mathbf{3.36}$ & $\mathbf{1.187}$ & $\mathbf{2.210}$ & $\mathbf{3.414}$ & $\mathbf{4.976}$ & $\mathbf{6.353}$ & $\mathbf{5.65\pm.11}$ & $\mathbf{5.49\pm.14}$ & $\mathbf{5.37\pm.05}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\textwidth]{figures/fig04_model_comparison_and_stages.png}
+\caption{Left: overall 5-Fold Cell CV vs.\ LODO transfer $\mathrm{MAE}_{\mathrm{macro}}$. Right: progressive error reduction across check-up assimilation stages (\texttt{o=0} to \texttt{n\_cu>=3}).}
+\label{fig:comp}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig05_learning_curves.png}
+\caption{Sample efficiency learning curves across $10\%, 25\%, 50\%, 100\%$ of training cells per fold. Domain-invariant electrochemical priors beat \texttt{constant\_cu} ($11.06\%$) by nearly $2\times$ even with $\approx 10$ cells.}
+\label{fig:lc}
+\end{figure}
+
+\subsection{Electrochemical Explainability and Out-of-Sample Trajectories}
+Every coefficient learned by Huber-Ridge regression (\texttt{physics\_priors\_weights.csv}) aligns with battery degradation electrochemistry (Table~\ref{tab:weights} and Figure~\ref{fig:diag}a):
+\begin{itemize}[leftmargin=1.5em,itemsep=0.15em]
+    \item Cold temperature and cold high-rate plating strongly accelerate baseline rate ($w_{\eta,\mathrm{arrh\_cold}} = +0.606$, $w_{\eta,\mathrm{cold\times crate}} = +0.685$; $w_{x,\mathrm{cold\times crate}} = +0.755$) and knee intensity ($w_{3,\mathrm{cold\times crate}} = +1.020$).
+    \item Cycle depth $\ln\sigma_{\mathrm{SoC}}$ raises log-rate ($+0.698$ in \textbf{M1}) and calendar SEI exposure ($+0.648$ in \textbf{M2} $w_1$), while elevated temperature drives calendar aging ($+0.237$ in $w_1$) but reduces per-EFC cyclic fade ($-0.311$ in $w_x$, $-0.788$ in $w_3$).
+    \item Pre-knee operando polarization growth $\Delta \hat{Z}_o$ is the single largest predictor of knee acceleration ($w_{3,\mathrm{dz\_log}} = +1.183$; $w_{\mathrm{post},\mathrm{dz\_log}} = +0.503$).
+\end{itemize}
+Evaluating final latent curvature $\hat{g}_{\mathrm{post}} = \hat{\gamma}_{\mathrm{post}} - 1$ at end of trajectory across all $131$ cells (\textbf{M3}) recovers distinct regime signatures without domain labels: Domain~C ($52^\circ\mathrm{C}$ sublinear SEI) has median $\hat{g}_{\mathrm{post}} = -0.535$ (IQR $[-0.600, -0.194]$, $0\%$ above $0$), Domain~A ($25^\circ\mathrm{C}$) has median $-0.113$ (IQR $[-0.240, +0.157]$, $38.3\%$ crossing $\hat{\gamma} > 1$), and Domain~B ($18^\circ\mathrm{C}$ knee cells) has median $+0.241$ ($66.7\%$ superlinear). Figure~\ref{fig:traj} showcases out-of-sample forecasts and $90\%$ prediction intervals across these four regimes.
+
+\begin{table}[t]
+\centering
+\caption{Selected Huber-Ridge physics prior weights across models (\texttt{physics\_priors\_weights.csv}).}
+\label{tab:weights}
+\small
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+Feature & \textbf{M1} $w_\eta$ & \textbf{M1} $w_\gamma$ & \textbf{M2} $w_1$ ($\sqrt{t}$) & \textbf{M2} $w_2$ ($E$) & \textbf{M2} $w_3$ (knee) & \textbf{M3} $w_x$ & \textbf{M3} $w_g$ \\
+\midrule
+\texttt{arrh\_hot} & $-0.140$ & $-0.220$ & $+0.237$ & $-0.106$ & $-0.788$ & $-0.311$ & $-0.168$ \\
+\texttt{arrh\_cold} & $+0.606$ & $+0.196$ & $-0.085$ & $+0.128$ & $+0.710$ & $+0.671$ & $+0.155$ \\
+\texttt{cold\_x\_crate} & $+0.685$ & $+0.306$ & $-0.298$ & $+0.167$ & $+1.020$ & $+0.755$ & $+0.234$ \\
+\texttt{log\_crate} & $+0.447$ & $+0.245$ & $+0.034$ & $+0.456$ & $+0.855$ & $+0.606$ & $+0.252$ \\
+\texttt{log\_soc\_std} & $+0.698$ & $+0.041$ & $+0.648$ & $-0.428$ & $+0.606$ & $+0.577$ & $-0.002$ \\
+\texttt{soc\_mean} & $+0.351$ & $+0.135$ & $-0.145$ & $-0.202$ & $+0.899$ & $+0.341$ & $+0.165$ \\
+\texttt{dz\_log} & --- & --- & $-0.143$ & $-0.143$ & $+1.183$ & $+0.180$ & $+0.189$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\textwidth]{figures/fig06_forecast_trajectories_with_pi90.png}
+\caption{Out-of-sample held-out trajectory forecasts with \textbf{M3} analytical $90\%$ prediction intervals across four distinct regimes: $25^\circ\mathrm{C}$ decelerating-to-knee (top left), Domain~B accelerating knee (top right), $2.5^\circ\mathrm{C}$ cold plating (bottom left), and Domain~C $51^\circ\mathrm{C}$ sublinear SEI (bottom right).}
+\label{fig:traj}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\textwidth]{figures/fig07_estimator_diagnostics_and_priors.png}
+\caption{Estimator diagnostics: (a) signed Huber-Ridge physical coefficients; (b) analytical James--Stein shrinkage curve $w_{\mathrm{EB}}(\Delta E)$ for $m_{\mathrm{cu}} = 2$; (c) standardized Kalman innovation distribution ($n = 1{,}772$, median $0.001$, std $1.061$) against $\mathcal{N}(0, 1)$.}
+\label{fig:diag}
+\end{figure}
+
+\section{Discussion, Limitations, and Conclusions}
+\label{sec:conclusion}
+
+Empirical diagnostics highlight three transparent limitations rooted in data structure: (i) at $o=0$ without cycling history, all three models share a cold-start ceiling of $7.175\%$ MAE; (ii) before knee escalation is reflected in either check-ups or $\Delta \hat{Z}_o$, all models remain slightly optimistic ($\mathbb{P}(\hat{S} - S > 1\%) \in [0.403, 0.438]$, driving worst-cell MAEs of $15.87\%$--$17.50\%$); and (iii) sudden knee discontinuities create mild right-skewed positive tails in innovations (mean $0.181$ vs.\ median $0.001$), pushing calibrated $q_x$ to its upper bound $e^{-1.4} = 0.2466$ and keeping empirical LODO coverage ($75.7\%$--$84.8\%$) slightly below nominal $90\%$.
+
+Overall, each estimator excels in a distinct operational role: \textbf{M3 (\texttt{KalmanLogRateSS})} delivers top in-domain accuracy ($5.183\%$ 5-CV, $86.9\%$ coverage, $100\%$ win rate vs.\ \texttt{constant\_cu}), \textbf{M1 (\texttt{PhysicsEBPower})} achieves the strongest zero-shot corpus generalization ($5.830\%$ LODO, $84.8\%$ coverage), and \textbf{M2 (\texttt{MechanisticAdditiveMAP})} provides the fastest $2.48\text{ s}$ training and direct physical attribution into calendar, cyclic, and knee components.
+
+\section*{References}
+\begin{enumerate}[leftmargin=1.5em,itemsep=0.12em,label={[\arabic*]}]
+    \item Luh, M., \& Blank, T. (2024). Comprehensive battery aging dataset: capacity and impedance fade measurements of a lithium-ion NMC/C-SiO cell. \emph{Scientific Data}, 11, 1--15.
+    \item Ploehn, H.\ J., Ramadass, P., \& White, R.\ E. (2004). Solvent diffusion model for aging of lithium-ion battery cells. \emph{J.\ Electrochem.\ Soc.}, 151(3), A456--A462.
+    \item Bloom, I., et al. (2001). An accelerated calendar and cycle life study of Li-ion cells. \emph{J.\ Power Sources}, 101(2), 238--247.
+    \item Schmalstieg, J., K\"abitz, S., Ecker, M., \& Sauer, D.\ U. (2014). A holistic aging model for Li(NiMnCo)O$_2$ based 18650 lithium-ion batteries. \emph{J.\ Power Sources}, 257, 325--334.
+    \item Waldmann, T., Wilka, M., Kasper, M., Fleischhammer, M., \& Wohlfahrt-Mehrens, M. (2014). Temperature dependent ageing mechanisms in Lithium-ion batteries --- A Post-Mortem study. \emph{J.\ Power Sources}, 262, 129--135.
+    \item Yang, X.-G., Leng, Y., Zhang, G., Ge, S., \& Wang, C.-Y. (2017). Modeling of lithium plating induced aging of lithium-ion batteries: Transition from linear to nonlinear aging. \emph{J.\ Power Sources}, 360, 28--40.
+    \item Attia, P.\ M., et al. (2022). "Knees" in lithium-ion battery aging trajectories. \emph{J.\ Electrochem.\ Soc.}, 169(6), 060517.
+    \item Severson, K.\ A., et al. (2019). Data-driven prediction of battery cycle life before capacity degradation. \emph{Nature Energy}, 4(5), 383--391.
+    \item Lu, C.\ J., \& Meeker, W.\ Q. (1993). Using degradation measures to estimate a time-to-failure distribution. \emph{Technometrics}, 35(2), 161--174.
+    \item Efron, B., \& Morris, C. (1975). Data analysis using Stein's estimator and its generalizations. \emph{J.\ Amer.\ Statist.\ Assoc.}, 70(350), 311--319.
+    \item Gebraeel, N.\ Z., Lawley, M.\ A., Li, R., \& Ryan, J.\ K. (2005). Residual-life distributions from component degradation signals: A Bayesian approach. \emph{IIE Transactions}, 37(6), 543--557.
+    \item Saha, B., \& Goebel, K. (2009). Modeling Li-ion battery capacity depletion in a particle filtering framework. \emph{Proc.\ Annu.\ Conf.\ PHM Society}.
+    \item Huber, P.\ J. (1964). Robust estimation of a location parameter. \emph{Ann.\ Math.\ Statist.}, 35(1), 73--101.
+\end{enumerate}
+
+\end{document}

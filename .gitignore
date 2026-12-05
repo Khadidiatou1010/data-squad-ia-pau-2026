@@ -19,3 +19,5 @@ venv/
 .DS_Store
 .env
 .streamlit/secrets.toml
+
+build_*
