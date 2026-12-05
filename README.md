@@ -1,5 +1,7 @@
 # Data Challenge IA Pau 2026 — défi Daher
 
+> **Branche `a-evaluation`** : outillage d'évaluation du poste A (métriques, expériences, notebook `A_evaluation`). Voir [BRANCHE_A_EVALUATION.md](BRANCHE_A_EVALUATION.md).
+
 Prévoir la trajectoire de l'état de santé (SoH) de cellules lithium-ion NMC/C+SiO à partir de leur historique, en minimisant la quantité de données d'entraînement.
 
 ## Démarrage rapide

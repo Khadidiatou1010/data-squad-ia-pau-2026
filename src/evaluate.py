@@ -10,6 +10,7 @@ Protocole officiel (DOCUMENTATION_ETUDIANTS_v2.md, section Score) :
 
 Tout score annoncé à l'équipe sort de ce fichier (ou des scripts officiels sur un export de validation).
 Interface d'un modèle : fit(train_df) -> modele ; predict(modele, history_df, target_efc) -> np.ndarray.
+Facultatif : predict_interval(modele, history_df, target_efc) -> (borne_basse, borne_haute), à 90 %.
 """
 from copy import deepcopy
 from datetime import datetime
@@ -18,7 +19,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.data import (COL_CELL, COL_DOMAIN, COL_EFC, COL_INDEX, COL_TARGET, FEATURES,
+from src.data import (COL_CELL, COL_DOMAIN, COL_EFC, COL_EFC_LAST_CU, COL_INDEX, COL_TARGET, FEATURES,
                       cell_folds, domain_folds, subsample_cells)
 
 ORIGIN_STRIDE = 8
@@ -26,13 +27,20 @@ TARGET_STRIDE = 8
 RESULTS_DIR = Path(__file__).resolve().parents[1] / "results"
 
 
-def evaluate_cells(model, predict_fn, df, test_cells):
-    """Boucle officielle sur les cellules de test. Renvoie {cell_id: (domain_id, mae, n_paires)}."""
-    out = {}
+def evaluate_cells(model, predict_fn, df, test_cells, return_pairs=False, interval_fn=None):
+    """Boucle officielle sur les cellules de test.
+
+    Renvoie {cell_id: (domain_id, mae, n_paires)} ; avec return_pairs=True, renvoie aussi un DataFrame
+    d'une ligne par paire (origine, cible) : horizon, EFC depuis le dernier CU, vrai SoH, SoH prédit,
+    et bornes de l'intervalle si interval_fn est fourni. C'est la matière première de src/metrics.py.
+    """
+    out, pairs = {}, []
     for cell in test_cells:
         g = df[df[COL_CELL] == cell].sort_values(COL_INDEX)
         efc = g[COL_EFC].to_numpy(float)
         truth = g[COL_TARGET].to_numpy(float)
+        efc_cu = g[COL_EFC_LAST_CU].to_numpy(float)
+        dom = g[COL_DOMAIN].iloc[0]
         X = g[FEATURES].reset_index(drop=True)
         m = deepcopy(model)
         err, n = 0.0, 0
@@ -41,13 +49,24 @@ def evaluate_cells(model, predict_fn, df, test_cells):
             tgt = tgt[efc[tgt] > efc[o]]
             if not tgt.size:
                 continue
-            pred = np.asarray(predict_fn(m, X.iloc[: o + 1].copy(), efc[tgt]), dtype=float)
+            hist = X.iloc[: o + 1].copy()
+            pred = np.asarray(predict_fn(m, hist, efc[tgt]), dtype=float)
             if pred.shape != tgt.shape or not np.isfinite(pred).all():
                 raise ValueError(f"Prédiction invalide pour la cellule {cell} à l'origine {o}.")
             err += np.abs(pred - truth[tgt]).sum()
             n += len(tgt)
+            if return_pairs:
+                rec = {"cell_id": cell, "domain_id": dom, "origin": o, "efc_origin": efc[o],
+                       "efc_depuis_cu": efc[o] - efc_cu[o], "horizon": efc[tgt] - efc[o],
+                       "y_true": truth[tgt], "y_pred": pred}
+                if interval_fn is not None:
+                    lo, hi = interval_fn(m, hist, efc[tgt])
+                    rec["y_low"], rec["y_high"] = np.asarray(lo, float), np.asarray(hi, float)
+                pairs.append(pd.DataFrame(rec))
         if n:
-            out[cell] = (g[COL_DOMAIN].iloc[0], err / n, n)
+            out[cell] = (dom, err / n, n)
+    if return_pairs:
+        return out, (pd.concat(pairs, ignore_index=True) if pairs else pd.DataFrame())
     return out
 
 
