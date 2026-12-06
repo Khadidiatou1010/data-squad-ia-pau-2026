@@ -150,9 +150,16 @@ def all_models() -> dict:
     return discover(_models_signature())
 
 
+NOMS_LISIBLES = {
+    "ma_soumission": "Physics Forest (notre modèle)",
+    "modele_final": "Physics Forest (notre modèle)",
+    "mean_rate": "Référence : taux de perte moyen",
+    "gru_simple": "Référence Daher : GRU",
+}
+
+
 def label(name: str) -> str:
-    info = all_models().get(name, {})
-    return f"{name} · modèle figé" if info.get("kind") == "fige" else f"{name} · réentraîné par pli"
+    return NOMS_LISIBLES.get(name, name)
 
 
 def in_sample(name: str, df: pd.DataFrame, cell: str) -> bool:
