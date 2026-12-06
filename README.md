@@ -47,6 +47,7 @@ Ce que l'évaluation complète apporte (notebook `D-Evaluation_Modele_Final`) :
 | `notebooks/C_foret_hybride_4versions.ipynb` | Forêt en 4 versions : variables physiques et modèle M3 |
 | `notebooks/D-Evaluation_Modele_Final.ipynb` | Évaluation complète du modèle final V4 |
 | `src/` | Code partagé : chargement et plis (`data.py`), évaluation (`evaluate.py`), forêt (`foret_4versions.py`), évaluation V4 (`evaluation_v4.py`), style des figures |
+| `app/`	| Application de démonstration Streamlit |
 | `ma_soumission/` | Dossier soumis : `submission.py`, modèle entraîné `model.joblib`, code des variables et de M3, `entrainer.py` |
 | `results/` | Résultats des expériences (CSV), intervalles conformes, mesures d'énergie |
 | `documentation/` | Énoncé du challenge, article de méthode, code fourni par l'organisateur |
@@ -70,12 +71,11 @@ pip install -r requirements.txt
 ```bash
 python ma_soumission/entrainer.py
 ```
-
-**Tester la soumission** avec le script officiel (`documentation/Codes fournis par l'organisateur/evaluate_submissions.py`) sur des cellules de validation : le statut attendu est « ok ». Un test honnête exige un modèle entraîné **sans** ces cellules (option `--exclure` de `entrainer.py`).
+**Tester la soumission** avec le script officiel (`documentation/Codes fournis par l'organisateur/evaluate_submissions.py`) sur des cellules de validation : le statut attendu est « ok ». 
 
 ## Méthode d'évaluation
 
-- **Validation par cellule entière** : une cellule est soit en entraînement, soit en test, jamais les deux, sinon le score serait trop beau.
+- **Validation par cellule entière** : une cellule est soit en entraînement, soit en test, jamais les deux, sinon fuite de données.
 - **Protocole du serveur** : une origine de prévision toutes les 8 lignes, des cibles toutes les 8 lignes ensuite.
 - **Pas de fuite d'information** : les variables n'utilisent que les lignes connues jusqu'à l'origine, et la prévision de M3 donnée à la forêt est calculée par validation croisée (*cross-fitting*).
 
