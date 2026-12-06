@@ -1,6 +1,6 @@
 """Évaluation complète de la forêt V4 (et comparaison à V1 et M3) — rôle A.
 
-Mêmes analyses que notebooks/A_evaluation.ipynb, mais pour notre modèle final, et sans dépendre de
+Mêmes analyses que notebooks/A_evaluation.ipynb (branche a-evaluation), mais pour notre modèle final, et sans dépendre de
 src/metrics.py ni src/experiments.py (pour marcher aussi sur main) :
   - métriques détaillées (MAE macro/micro, P90, pire cellule, biais, part optimiste) ;
   - erreur par horizon, par ancienneté du dernier check-up, par corpus ; pires cellules ;

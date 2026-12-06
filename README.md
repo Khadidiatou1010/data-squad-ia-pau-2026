@@ -1,60 +1,75 @@
-# Data Challenge IA Pau 2026 — défi Daher
+# Data Squad — Data Challenge IA Pau 2026 (défi Daher)
 
-Prévoir la trajectoire de l'état de santé (SoH) de cellules lithium-ion NMC/C+SiO à partir de leur historique, en minimisant la quantité de données d'entraînement.
+Prévoir la trajectoire de l'état de santé (SoH) de cellules lithium-ion NMC/C+SiO à partir de leur historique, pour que Daher puisse **réduire le nombre et la durée de ses essais de vieillissement**.
 
-## Démarrage rapide
+Équipe : Khadidiatou Coulibaly, Sarah Laure Fogoun Jofak, Hamid, Brian.
 
-```bash
-git clone <url-du-depot>
-cd data-squad-ia-pau-2026
-python -m venv .venv && source .venv/bin/activate   # Windows : .venv\Scripts\activate
-pip install -r requirements.txt
-# Copier les fichiers fournis par Daher dans data/ (jamais versionnés) :
-#   data/train.parquet, data/DOCUMENTATION_ETUDIANTS.md, data/submissions/
+## Résultats clés
+
+| Modèle | Erreur MAE_macro (points de SoH) | Où |
+| --- | --- | --- |
+| Soumission 1 (forêt aléatoire) | **2,64** | serveur officiel, 70 cellules inédites |
+| **V4 hybride** (forêt + variables physiques + prévision M3) | **2,98** | 26 cellules de validation officielles |
+| GRU de Daher (référence) | 4,37 | mêmes 26 cellules |
+| Taux moyen de Daher (référence) | 21,5 | mêmes 26 cellules |
+
+- Validation croisée par cellule (5 groupes) : V4 **3,01**, forêt seule 3,27, M3 seul 5,18.
+- Face au GRU de Daher, la V4 entraînée sur **25 %** des cellules fait mieux que le GRU entraîné sur **100 %**, et elle reste meilleure avec **un check-up sur quatre**.
+- Entraîner puis faire tourner la V4 coûte **moins de 1 Wh** (mesure CodeCarbon).
+
+## Structure du dépôt
+
+```
+data-squad-ia-pau-2026/
+├── notebooks/                      à lire dans l'ordre
+│   ├── 01_chargement_description.ipynb   chargement et description des données
+│   ├── 02_exploration_donnees_D.ipynb    exploration (D)
+│   ├── 03_modeles_ML_C.ipynb             modèles de machine learning (C)
+│   ├── B-statistics/                     variables physiques et modèles M1, M2, M3 (B)
+│   ├── 04_foret_4versions_A.ipynb        feature engineering : la forêt en 4 versions (A)
+│   └── 05_evaluation_V4_A.ipynb          évaluation complète du modèle final V4 (A)
+├── src/
+│   ├── data.py                     chargement, colonnes officielles, découpage par cellule
+│   ├── evaluate.py                 boucle d'évaluation identique au script officiel
+│   ├── foret_4versions.py          variables, forêt V1 à V4, validation, courbes d'apprentissage
+│   ├── evaluation_v4.py            horizon, check-ups, corpus, intervalles, transfert
+│   ├── style.py                    style commun des figures
+│   └── models/                     modèles au format fit / predict
+├── ma_soumission/                  soumission V4 autonome (model.joblib inclus)
+├── results/                        tous les chiffres annoncés (CSV, JSON)
+├── figures/                        figures d'exploration
+├── officiel/                       documentation et scripts fournis par Daher
+├── app/                            interface Streamlit
+├── docs/                           liens de préparation, vidéo explicative
+└── data/                           données Daher (jamais versionnées)
 ```
 
-## Structure
+`notebooks/B-statistics/` garde son nom : `src/foret_4versions.py` importe `physics_features.py` et `model_kalman_lograte.py` depuis ce dossier.
 
-| Dossier | Contenu | Responsable |
-| --- | --- | --- |
-| `data/` | Données Daher (ignorées par git) | D |
-| `src/data.py` | Chargement, découpage par cellule, colonnes | D |
-| `src/evaluate.py` | Validation par cellule autour de la métrique officielle | A |
-| `src/style.py` | Couleurs et style communs des figures | A |
-| `src/models/` | Un fichier par modèle (`shrunk_rate.py`, `semi_empirical.py`, `gbm_delta.py`, ...) | B, C |
-| `notebooks/` | Un notebook par personne et par sujet : `D_exploration.ipynb`, `B_semi_empirique.ipynb`... | Tous |
-| `results/` | Un CSV par expérience, produit par `src/evaluate.py` | Tous |
-| `figures/` | Figures finales (PNG 200 dpi) | Tous |
-| `ma_soumission/` | Dossier à soumettre : `submission.py`, `requirements.txt`, `weights.pkl` | C |
-| `app/` | Interface Streamlit pour les experts | D |
-| `officiel/` | Fichiers Daher : documentation v2, scripts d'évaluation officiels, schema.json, entraînement des deux références | A |
-| `.claude/skills/` | Skills d'équipe pour nos assistants IA | Tous |
-| `docs/LIENS.md` | **Liens vers les documents de préparation (modèles, répartition) : à lire en premier** | Tous |
+## Reproduire
 
-## Rôles
+```bash
+python -m venv .venv && source .venv/bin/activate   # Windows : .venv\Scripts\activate
+pip install -r requirements.txt
+# copier train.parquet dans data/
+jupyter notebook notebooks/
+```
 
-- **A — Capitaine : évaluation & récit** : script officiel, validation, tableau des résultats, courbes d'apprentissage, slides, `documentation.pdf`, soutenance.
-- **B — Modèles physiques & statistiques** : pente rétrécie, modèle semi-empirique (calendaire + cyclage), hybride, intervalles.
-- **C — ML & soumission** : gradient boosting sur l'écart de SoH, comparaison au GRU, SHAP, **soumissions**.
-- **D — Données, physique & interface** : exploration, variables dérivées, interface Streamlit, axe « essais vs avion ».
+Les notebooks 04 et 05 relisent par défaut les résultats déjà calculés dans `results/` (`MODE = "charger"`). Pour tout recalculer : `MODE = "complet"` (notebook 04) ou `MODE = "calculer"` (notebook 05). Le notebook 05 lit aussi `data/evaluation_v4_paires.parquet`, à régénérer s'il est absent.
+
+## Soumission
+
+`ma_soumission/` contient `submission.py`, `requirements.txt`, le modèle entraîné sur les 131 cellules (`model.joblib`) et le code autonome dont il a besoin (`foret_v4.py`, `physics_features.py`, `model_eb_power.py`, `model_kalman_lograte.py`).
+
+- Réentraîner : `python ma_soumission/entrainer.py` (option `--exclure cellules.txt` pour un test honnête).
+- Tester : `python officiel/evaluate_submissions.py --data-dir <dossier de validation> --submissions <dossier parent>`.
+- Envoyer un lien (pas de pièce jointe) à paul.gay@univ-pau.fr, objet « Soumission DC DAHER- Data Squad ».
 
 ## Règles de travail
 
-1. **Validation par cellule** : jamais d'origines d'une même cellule dans l'entraînement et le test. Tous les scores passent par `src/evaluate.py`.
-2. **Métrique officielle** : MAE_macro. `src/evaluate.py` reproduit exactement `officiel/evaluate_future_soh.py` (vérifié : même score). Pour un test grandeur nature, `export_validation_set()` puis `python officiel/evaluate_submissions.py --data-dir data/val --submissions <dossier>`.
-3. **Une branche par personne** (`a-eval`, `b-physique`, `c-ml`, `d-interface`), fusion dans `main` après un point d'étape.
-4. **Jamais de données dans git.** Pas de `train.parquet`, pas de gros fichiers de poids hors `ma_soumission/`.
-5. **Soumissions officielles : deux créneaux seulement, samedi 20h et dimanche 9h**, un modèle par créneau. Envoyer le lien du dépôt à paul.gay@univ-pau.fr, objet « Soumission DC DAHER- Data Squad ». Avant chaque créneau, tester `ma_soumission/` avec le script officiel sur nos cellules de validation.
-6. **Gel du code samedi à 22h.** Ensuite, uniquement figures, slides et documentation.
+1. **Validation par cellule entière** : jamais une même cellule en entraînement et en test.
+2. **Métrique officielle** : MAE_macro, reproduite à l'identique par `src/evaluate.py`.
+3. **Jamais la cible interpolée en entrée**, et jamais de données dans git.
+4. **Tout chiffre annoncé vient de `results/`** ou d'un script reproductible.
 
-## Calendrier (d'après la documentation officielle v2)
-
-| Quand | Objectif |
-| --- | --- |
-| Ven après-midi | Exploration, scores de référence (`mean_rate`, `gru_simple`) avec notre évaluateur, premiers modèles |
-| Ven soir | Modèles 1 à 3 ; `ma_soumission/` testé avec le script officiel |
-| **Sam 20h** | **Créneau de soumission n°1** (meilleur modèle du moment) |
-| Sam soir | Hybride, intervalles, courbes d'apprentissage, transfert entre corpus, interface ; gel du code à 22h |
-| **Dim 9h** | **Créneau de soumission n°2** (modèle final) |
-| **Dim 12h** | **Remise du code final** |
-| **Dim 15h** | **Soutenance orale** |
+Documents de préparation : [`docs/LIENS.md`](docs/LIENS.md).
