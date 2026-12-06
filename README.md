@@ -41,8 +41,8 @@ Ce que l'évaluation complète apporte (notebook `D-Evaluation_Modele_Final`) :
 
 | Chemin | Contenu |
 |---|---|
-| `notebooks/A1-Exploration_donnees.ipynb` | Exploration des données |
-| `notebooks/A2-Modeles_Machine_Learning.ipynb` | Comparaison des modèles de machine learning |
+| `notebooks/A-Exploration_donnees.ipynb` | Exploration des données |
+| `notebooks/Modeles_Machine_Learning.ipynb` | Comparaison des modèles de machine learning |
 | `notebooks/B-Physics_Model/` | Modèles physiques et statistiques (notebooks, code, résultats) |
 | `notebooks/C_foret_hybride_4versions.ipynb` | Forêt en 4 versions : variables physiques et modèle M3 |
 | `notebooks/D-Evaluation_Modele_Final.ipynb` | Évaluation complète du modèle final V4 |
