@@ -1,0 +1,44 @@
+{
+ "entrainement_V1": {
+  "secondes": 25.8,
+  "kWh": 0.0001191357885199981,
+  "cpu_W": 4.527437070533295,
+  "ram_W": 10.0,
+  "gCO2e_codecarbon": 0.004936987076268722
+ },
+ "entrainement_V4": {
+  "secondes": 49.9,
+  "kWh": 0.00022418761490847498,
+  "cpu_W": 5.1411025593773365,
+  "ram_W": 10.0,
+  "gCO2e_codecarbon": 0.009290334761807201
+ },
+ "entrainement_M3": {
+  "secondes": 1.6,
+  "kWh": 6.113306803915336e-06,
+  "cpu_W": 2.019222820116658,
+  "ram_W": 10.0,
+  "gCO2e_codecarbon": 0.00025333543395425153
+ },
+ "prediction_V1_26cellules": {
+  "secondes": 23.7,
+  "kWh": 9.207225146701179e-05,
+  "cpu_W": 8.943361363764124,
+  "ram_W": 10.0,
+  "gCO2e_codecarbon": 0.0038154741007929683
+ },
+ "prediction_V4_26cellules": {
+  "secondes": 26.6,
+  "kWh": 0.00010335819790459492,
+  "cpu_W": 2.6712631169435954,
+  "ram_W": 10.0,
+  "gCO2e_codecarbon": 0.0042831637211664135
+ },
+ "prediction_M3_26cellules": {
+  "secondes": 4.6,
+  "kWh": 1.8094243050096498e-05,
+  "cpu_W": 2.0051279307462626,
+  "ram_W": 10.0,
+  "gCO2e_codecarbon": 0.0007498254319959988
+ }
+}
