@@ -1,0 +1,21 @@
+{
+ "entrainement_GRU": {
+  "secondes": 8.9,
+  "Wh_codecarbon": 0.0342
+ },
+ "entrainement_mean_rate": {
+  "secondes": 0.0,
+  "Wh_codecarbon": 0.0
+ },
+ "prediction_GRU_26cellules": {
+  "secondes": 5.4,
+  "Wh_codecarbon": 0.0209
+ },
+ "MAE_GRU": 4.371665095900817,
+ "prediction_mean_rate_26cellules": {
+  "secondes": 0.5,
+  "Wh_codecarbon": 0.0018
+ },
+ "MAE_mean_rate": 21.500288104170036,
+ "n_params_GRU": 5441
+}

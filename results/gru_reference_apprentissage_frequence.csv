@@ -1,0 +1,12 @@
+analyse,part_train,graine,GRU,un_cu_sur
+apprentissage,0.1,0.0,6.706057065540799,
+apprentissage,0.1,1.0,7.491668781855953,
+apprentissage,0.25,0.0,6.059013218037283,
+apprentissage,0.25,1.0,5.763561596631073,
+apprentissage,0.5,0.0,5.3758768202896,
+apprentissage,0.5,1.0,5.4080225501459696,
+apprentissage,1.0,0.0,4.806054411624136,
+frequence_cu,,,4.806054411624136,1.0
+frequence_cu,,,5.336949894247691,2.0
+frequence_cu,,,5.5817244376473525,3.0
+frequence_cu,,,5.736005106806538,4.0
