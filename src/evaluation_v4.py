@@ -125,13 +125,39 @@ def couverture_croisee(p, m="V4_V3_plus_M3"):
 
 
 # ------------------------------------------------------------------------------ trajectoires
-def trajectoires(df, p, cellule, origines=3, m="V4_V3_plus_M3"):
-    """Données pour tracer : vraie courbe de la cellule et prévisions depuis quelques origines."""
+SEUIL_FIN_DE_VIE = 80.0
+
+
+def trajectoires(df, p, cellule, origines=3, m="V4_V3_plus_M3", soh_min=85.0):
+    """Données pour tracer : vraie courbe de la cellule et prévisions depuis quelques origines.
+
+    Les origines sont choisies AVANT la fin de vie : seulement celles où le dernier check-up connu
+    est au-dessus de `soh_min` (85 % par défaut). Prévoir depuis une cellule déjà sous 80 % n'a pas
+    de sens pour Daher : la batterie est déjà « morte ». Si une cellule n'a aucune origine au-dessus
+    du seuil, on prend ses premières origines.
+    """
     g = df[df[COL_CELL] == cellule].sort_values(COL_INDEX)
     pc = p[p["cell_id"] == cellule]
-    os_ = sorted(pc["origine"].unique())
-    choix = [os_[int(i)] for i in np.linspace(0, len(os_) - 1, origines + 2)[1:-1]]
+    par_origine = pc.groupby("origine")["soh_dernier_cu"].first()
+    os_ = sorted(par_origine[par_origine >= soh_min].index)
+    if len(os_) < origines:
+        os_ = sorted(par_origine.index)[: max(origines, 1)]
+    choix = sorted({os_[int(i)] for i in np.linspace(0, len(os_) - 1, origines + 2)[1:-1]}) if origines > 1 \
+        else [os_[len(os_) // 2]]
     return g, {o: pc[pc["origine"] == o].sort_values("efc_cible") for o in choix}
+
+
+def efc_fin_de_vie(efc, soh, seuil=SEUIL_FIN_DE_VIE):
+    """Premier EFC où une courbe passe sous le seuil de fin de vie (interpolation linéaire), sinon None."""
+    efc, soh = np.asarray(efc, float), np.asarray(soh, float)
+    sous = np.nonzero(soh < seuil)[0]
+    if not sous.size:
+        return None
+    i = sous[0]
+    if i == 0:
+        return float(efc[0])
+    e0, e1, s0, s1 = efc[i - 1], efc[i], soh[i - 1], soh[i]
+    return float(e0 + (s0 - seuil) / (s0 - s1) * (e1 - e0)) if s0 != s1 else float(e1)
 
 
 # ------------------------------------------------------------------------------ transfert et fréquence
