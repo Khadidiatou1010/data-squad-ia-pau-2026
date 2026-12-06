@@ -13,7 +13,7 @@ Même protocole pour les 4 : validation croisée par cellule entière (GroupKFol
 MAE_macro officielle (origine toutes les 8 lignes, cibles toutes les 8 lignes), mêmes réglages de forêt
 que la soumission (60 arbres, max_features 0,5, max_samples 0,25, min_samples_leaf 20).
 
-Ce module ne dépend que de src/data.py (présent sur main) et du dossier notebooks/B-statistics :
+Ce module ne dépend que de src/data.py (présent sur main) et du dossier notebooks/modeles_physiques :
 il marche donc sur main comme sur a-evaluation.
 """
 from __future__ import annotations
@@ -29,7 +29,7 @@ from sklearn.impute import SimpleImputer
 from sklearn.pipeline import make_pipeline
 
 ROOT = Path(__file__).resolve().parents[1]
-B_DIR = ROOT / "notebooks" / "B-statistics"
+B_DIR = ROOT / "notebooks" / "modeles_physiques"
 if str(B_DIR) not in sys.path:
     sys.path.insert(0, str(B_DIR))          # le dossier a un tiret : on l'importe par son chemin
 

@@ -21,13 +21,15 @@ Prévoir la trajectoire de l'état de santé (SoH) de cellules lithium-ion NMC/C
 
 ```
 data-squad-ia-pau-2026/
-├── notebooks/                      à lire dans l'ordre
-│   ├── 01_chargement_description.ipynb    chargement et description des données
-│   ├── 02_exploration_donnees.ipynb       exploration des données
-│   ├── 03_modeles_machine_learning.ipynb  modèles de machine learning
-│   ├── B-statistics/                      variables physiques et modèles M1, M2, M3
-│   ├── 04_physics_forest_4_versions.ipynb feature engineering : la Physics Forest et ses 4 versions
-│   └── 05_physics_forest_evaluation.ipynb évaluation complète de la Physics Forest
+├── notebooks/                      à lire dans l'ordre (détail : notebooks/README.md)
+│   ├── 01_apercu_rapide_des_donnees.ipynb
+│   ├── 02_exploration_des_donnees_et_protocole.ipynb
+│   ├── 03_modeles_ml_references_et_comparaison.ipynb
+│   ├── 04_variables_physiques_et_validation.ipynb
+│   ├── 05_modeles_physiques_M1_M2_M3_kalman.ipynb
+│   ├── 06_physics_forest_4_versions.ipynb
+│   ├── 07_physics_forest_evaluation_complete.ipynb
+│   └── modeles_physiques/          code des variables physiques et des modèles M1, M2, M3 (Kalman)
 ├── src/
 │   ├── data.py                     chargement, colonnes officielles, découpage par cellule
 │   ├── evaluate.py                 boucle d'évaluation identique au script officiel
@@ -44,7 +46,7 @@ data-squad-ia-pau-2026/
 └── data/                           données Daher (jamais versionnées)
 ```
 
-`notebooks/B-statistics/` garde son nom : `src/foret_4versions.py` importe `physics_features.py` et `model_kalman_lograte.py` depuis ce dossier.
+`src/foret_4versions.py` importe `physics_features.py` et `model_kalman_lograte.py` depuis `notebooks/modeles_physiques/`.
 
 ## Reproduire
 
@@ -55,7 +57,7 @@ pip install -r requirements.txt
 jupyter notebook notebooks/
 ```
 
-Les notebooks 04 et 05 relisent par défaut les résultats déjà calculés dans `results/` (`MODE = "charger"`). Pour tout recalculer : `MODE = "complet"` (notebook 04) ou `MODE = "calculer"` (notebook 05). Le notebook 05 lit aussi `data/evaluation_v4_paires.parquet`, à régénérer s'il est absent.
+Les notebooks 06 et 07 relisent par défaut les résultats déjà calculés dans `results/` (`MODE = "charger"`). Pour tout recalculer : `MODE = "complet"` (notebook 06) ou `MODE = "calculer"` (notebook 07). Le notebook 07 lit aussi `data/evaluation_v4_paires.parquet`, à régénérer s'il est absent.
 
 ## Soumission
 
