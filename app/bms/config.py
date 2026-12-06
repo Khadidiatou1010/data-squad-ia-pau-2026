@@ -32,7 +32,7 @@ N_FOLDS = 5                     # modèles hors-échantillon : une cellule n'est
 # --- Règles de statut (défauts, modifiables par un admin) --------------------------
 DEFAULT_SETTINGS = {
     "default_model": "ma_soumission",
-    "approved_models": {},      # nom -> version approuvée par un administrateur
+    "approved_models": {"ma_soumission": "027d163253"},  # Physics Forest (model.joblib du dépôt) approuvée par l'équipe
     "soh_watch": 85.0,          # en dessous : surveillance
     "soh_eol": 80.0,            # en dessous : retrait
     "rul_watch_efc": 200.0,     # RUL prudente (borne basse) en dessous : surveillance
