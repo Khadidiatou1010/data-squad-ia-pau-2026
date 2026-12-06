@@ -9,25 +9,25 @@ Prévoir la trajectoire de l'état de santé (SoH) de cellules lithium-ion NMC/C
 | Modèle | Erreur MAE_macro (points de SoH) | Où |
 | --- | --- | --- |
 | Soumission 1 (forêt aléatoire) | **2,64** | serveur officiel, 70 cellules inédites |
-| **V4 hybride** (forêt + variables physiques + prévision M3) | **2,98** | 26 cellules de validation officielles |
+| **Physics Forest** (forêt + variables physiques + prévision M3, « V4 » dans le code) | **2,98** | 26 cellules de validation officielles |
 | GRU de Daher (référence) | 4,37 | mêmes 26 cellules |
 | Taux moyen de Daher (référence) | 21,5 | mêmes 26 cellules |
 
-- Validation croisée par cellule (5 groupes) : V4 **3,01**, forêt seule 3,27, M3 seul 5,18.
-- Face au GRU de Daher, la V4 entraînée sur **25 %** des cellules fait mieux que le GRU entraîné sur **100 %**, et elle reste meilleure avec **un check-up sur quatre**.
-- Entraîner puis faire tourner la V4 coûte **moins de 1 Wh** (mesure CodeCarbon).
+- Validation croisée par cellule (5 groupes) : Physics Forest **3,01**, forêt seule 3,27, M3 seul 5,18.
+- Face au GRU de Daher, la Physics Forest entraînée sur **25 %** des cellules fait mieux que le GRU entraîné sur **100 %**, et elle reste meilleure avec **un check-up sur quatre**.
+- Entraîner puis faire tourner la Physics Forest coûte **moins de 1 Wh** (mesure CodeCarbon).
 
 ## Structure du dépôt
 
 ```
 data-squad-ia-pau-2026/
 ├── notebooks/                      à lire dans l'ordre
-│   ├── 01_chargement_description.ipynb   chargement et description des données
-│   ├── 02_exploration_donnees_D.ipynb    exploration (D)
-│   ├── 03_modeles_ML_C.ipynb             modèles de machine learning (C)
-│   ├── B-statistics/                     variables physiques et modèles M1, M2, M3 (B)
-│   ├── 04_foret_4versions_A.ipynb        feature engineering : la forêt en 4 versions (A)
-│   └── 05_evaluation_V4_A.ipynb          évaluation complète du modèle final V4 (A)
+│   ├── 01_chargement_description.ipynb    chargement et description des données
+│   ├── 02_exploration_donnees.ipynb       exploration des données
+│   ├── 03_modeles_machine_learning.ipynb  modèles de machine learning
+│   ├── B-statistics/                      variables physiques et modèles M1, M2, M3
+│   ├── 04_physics_forest_4_versions.ipynb feature engineering : la Physics Forest et ses 4 versions
+│   └── 05_physics_forest_evaluation.ipynb évaluation complète de la Physics Forest
 ├── src/
 │   ├── data.py                     chargement, colonnes officielles, découpage par cellule
 │   ├── evaluate.py                 boucle d'évaluation identique au script officiel
@@ -35,7 +35,7 @@ data-squad-ia-pau-2026/
 │   ├── evaluation_v4.py            horizon, check-ups, corpus, intervalles, transfert
 │   ├── style.py                    style commun des figures
 │   └── models/                     modèles au format fit / predict
-├── ma_soumission/                  soumission V4 autonome (model.joblib inclus)
+├── ma_soumission/                  soumission Physics Forest autonome (model.joblib inclus)
 ├── results/                        tous les chiffres annoncés (CSV, JSON)
 ├── figures/                        figures d'exploration
 ├── officiel/                       documentation et scripts fournis par Daher
@@ -59,7 +59,7 @@ Les notebooks 04 et 05 relisent par défaut les résultats déjà calculés dans
 
 ## Soumission
 
-`ma_soumission/` contient `submission.py`, `requirements.txt`, le modèle entraîné sur les 131 cellules (`model.joblib`) et le code autonome dont il a besoin (`foret_v4.py`, `physics_features.py`, `model_eb_power.py`, `model_kalman_lograte.py`).
+`ma_soumission/` (Physics Forest) contient `submission.py`, `requirements.txt`, le modèle entraîné sur les 131 cellules (`model.joblib`) et le code autonome dont il a besoin (`foret_v4.py`, `physics_features.py`, `model_eb_power.py`, `model_kalman_lograte.py`).
 
 - Réentraîner : `python ma_soumission/entrainer.py` (option `--exclure cellules.txt` pour un test honnête).
 - Tester : `python officiel/evaluate_submissions.py --data-dir <dossier de validation> --submissions <dossier parent>`.
