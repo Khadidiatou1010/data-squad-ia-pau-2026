@@ -1,48 +1,95 @@
-"""Interface experts (axe 5) — squelette Streamlit.
+"""BMS Cellules — suivi de l'état de santé des cellules de batterie (Data Squad, défi Daher, axe 5).
 
-Lancer : streamlit run app/app.py
-L'expert choisit des conditions d'utilisation et voit la trajectoire de SoH prévue,
-avec son incertitude et la probabilité de passer sous 80 %.
-À brancher sur la fonction de prévision de B (trajectoire + intervalle).
+Lancer depuis la racine du dépôt :   streamlit run app/app.py
+Données : data/train.parquet (jamais versionné). Sans ce fichier : données synthétiques.
+Modèles : le modèle final figé de l'équipe (ma_soumission/ : submission.py + model.joblib, jamais
+réentraîné) et tout fichier src/models/<nom>.py qui expose fit/predict (réentraîné par pli, ex. mean_rate).
 """
-import numpy as np
-import matplotlib.pyplot as plt
-import streamlit as st
+import sys
+from pathlib import Path
 
-st.set_page_config(page_title="Fiabilité batterie — Daher", layout="wide")
-st.title("Prévision de l'état de santé d'une cellule")
+ROOT = Path(__file__).resolve().parents[1]
+for p in (ROOT, ROOT / "app"):
+    if str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+
+import streamlit as st  # noqa: E402
+
+st.set_page_config(page_title="BMS Cellules · Data Squad × Daher", page_icon="🔋", layout="wide",
+                   initial_sidebar_state="expanded")
+
+from bms import config as C  # noqa: E402
+from bms import models as M  # noqa: E402
+from bms import security as S  # noqa: E402
+from bms import ui  # noqa: E402
+
+ui.setup_page()
+ctx = ui.context()
+user = S.require_login(ctx["settings"])
+
+pages = {
+    "Exploitation": [
+        st.Page("views/flotte.py", title="Parc de cellules", icon="🛩️", default=True),
+        st.Page("views/saisie.py", title="Retour de vol : import", icon="🛬"),
+        st.Page("views/prevision.py", title="Fiche cellule & prévision", icon="📈"),
+    ],
+    "Analyse": [
+        st.Page("views/diagnostic.py", title="Diagnostic de dégradation", icon="🔬"),
+        st.Page("views/climat.py", title="Impact climatique", icon="🌍"),
+    ],
+    "Système": [
+        st.Page("views/admin.py", title="Modèles, audit & sécurité", icon="🛡️"),
+    ],
+}
+nav = st.navigation(pages)
 
 with st.sidebar:
-    st.header("Conditions d'utilisation")
-    temp = st.slider("Température (°C)", -10, 50, 25)
-    soc_min, soc_max = st.slider("Fenêtre de SoC (%)", 0, 100, (10, 90))
-    efc_max = st.slider("Horizon (EFC)", 100, 2000, 800, step=50)
-    seuil = st.number_input("Seuil de fin de vie (%)", value=80.0)
+    st.markdown("### 🔋 BMS Cellules")
+    st.caption("Data Squad · Data Challenge IA Pau 2026 · défi Daher")
+    if ctx["models"]:
+        names = list(ctx["models"])
+        st.session_state["model"] = st.selectbox(
+            "Modèle de prévision", names, index=names.index(ctx["model"]), format_func=M.label,
+            help="Modèle figé : le modèle final de l'équipe (ma_soumission/), chargé tel quel. "
+                 "Réentraîné par pli : modèle de src/models/ réentraîné sans la cellule affichée.")
+        ctx["model"] = st.session_state["model"]
+        info = ctx["models"][ctx["model"]]
+        approved = ctx["settings"].get("approved_models", {}).get(ctx["model"]) == info["version"]
+        if info["kind"] == "fige":
+            st.caption(("✅ version approuvée" if approved else "⚠️ version non approuvée")
+                       + ("" if st.session_state.get("presentation") else f" · empreinte {info['version']}"))
+    else:
+        st.error("Aucun modèle valide dans src/models/.")
+    st.divider()
+    if user.get("demo"):
+        roles = list(C.ROLES)
+        st.session_state["demo_role"] = st.selectbox(
+            "Rôle (mode démo)", roles, index=roles.index(user["role"]), format_func=lambda r: C.ROLES[r]["label"],
+            help="Sans .streamlit/secrets.toml, l'authentification est désactivée : choisissez un rôle pour la démo.")
+        user["role"] = st.session_state["demo_role"]
+        st.caption("🔓 Authentification désactivée (démo). Voir app/README_interface.md.")
+    else:
+        st.markdown(f"**{user['name']}** · {C.ROLES[user['role']]['label']}")
+        if st.button("Se déconnecter", width="stretch"):
+            S.logout()
+            st.rerun()
+    st.divider()
+    st.toggle("🎤 Mode présentation", key="presentation",
+              help="Polices plus grandes et détails techniques masqués, pour l'oral.")
+    if st.button("🎬 Préparer la démo", width="stretch", disabled=not S.can("ingest"),
+                 help="Choisit une cellule de démonstration et compose la batterie BAT-DEMO (8 cellules du même corpus)."):
+        from bms import data as D
+        from bms import demo as DM
+        fleet_tab = ui.fleet_status(ctx)
+        cell, why = DM.pick_demo_cell(ctx["df"], ctx["state"], fleet_tab)
+        members = DM.build_demo_battery(ctx["df"], ctx["state"], fleet_tab, cell)
+        D.save_state(ctx["state"])
+        st.session_state["cell"] = cell
+        S.audit("preparation_demo", cell=cell, details=f"{why} ; {DM.DEMO_BATTERY} = {len(members)} cellules")
+        st.toast(f"Cellule de démo : {D.cell_label(cell)} ({why}) · batterie {DM.DEMO_BATTERY} prête", icon="🎬")
+    st.caption("🔒 Données locales uniquement · aucune connexion sortante")
 
-
-def prevision_demo(temp, soc_min, soc_max, efc):
-    """Remplaçant provisoire : à remplacer par le modèle de B."""
-    taux = 0.01 * (1 + 0.04 * abs(temp - 25)) * (1 + (soc_max - soc_min) / 100)
-    moy = 100 - taux * efc
-    ecart = 0.5 + 0.004 * efc
-    return moy, moy - 1.64 * ecart, moy + 1.64 * ecart
-
-
-efc = np.linspace(0, efc_max, 200)
-moy, bas, haut = prevision_demo(temp, soc_min, soc_max, efc)
-
-fig, ax = plt.subplots(figsize=(9, 4))
-ax.plot(efc, moy, label="SoH prévu")
-ax.fill_between(efc, bas, haut, alpha=0.2, label="Intervalle à 90 %")
-ax.axhline(seuil, ls="--", c="k", lw=1, label=f"Fin de vie ({seuil:.0f} %)")
-ax.set_xlabel("EFC")
-ax.set_ylabel("SoH (%)")
-ax.legend()
-st.pyplot(fig)
-
-sous_seuil = efc[bas < seuil]
-col1, col2 = st.columns(2)
-col1.metric("SoH prévu à l'horizon", f"{moy[-1]:.1f} %")
-col2.metric("Premier EFC à risque (borne basse)",
-            f"{sous_seuil[0]:.0f}" if len(sous_seuil) else "aucun dans l'horizon")
-st.caption("Données de démonstration : modèle provisoire, à remplacer par le modèle de l'équipe.")
+if st.session_state.get("presentation"):
+    st.markdown(ui.PRESENTATION_CSS, unsafe_allow_html=True)
+st.session_state["ctx"] = ctx
+nav.run()

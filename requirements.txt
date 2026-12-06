@@ -2,10 +2,12 @@ numpy
 pandas
 pyarrow
 scipy
-scikit-learn
+scikit-learn==1.9.1   # même version que celle qui a sauvegardé ma_soumission/model.joblib
 lightgbm
 shap
 matplotlib
 seaborn
-streamlit
+streamlit>=1.50
 jupyter
+plotly>=5.20
+pytest
